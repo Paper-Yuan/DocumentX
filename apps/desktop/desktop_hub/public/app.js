@@ -804,18 +804,32 @@
 
   function startPolling(task, interval, background = false) {
     let pending = false;
+    let lastRun = 0;
     async function tick() {
-      if (pending || (document.hidden && !background)) return;
+      if (pending) return;
+      if (document.hidden) {
+        if (!background) return;
+        const hiddenInterval = Math.max(interval, 6000);
+        const now = Date.now();
+        if (lastRun && now - lastRun < hiddenInterval) return;
+      }
       pending = true;
+      lastRun = Date.now();
       try {
         await task();
+      } catch (err) {
+        lastRun = 0;
+        throw err;
       } finally {
         pending = false;
       }
     }
     setInterval(tick, interval);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) tick();
+      if (!document.hidden) {
+        lastRun = 0;
+        tick();
+      }
     });
   }
 
@@ -1066,18 +1080,17 @@
       const qrChanged = !state.info || state.info.qrUri !== data.qrUri || state.info.webUrl !== data.webUrl;
       state.info = data;
 
-      if (dom.sidebarIpText) dom.sidebarIpText.textContent = `${data.localIp}:${data.port}`;
-      const localIpBadge = document.getElementById('hubLocalIpBadge');
-      if (localIpBadge) localIpBadge.textContent = `${data.localIp}:${data.port}`;
+      setText(dom.sidebarIpText, `${data.localIp}:${data.port}`);
+      setText(document.getElementById('hubLocalIpBadge'), `${data.localIp}:${data.port}`);
       if (dom.radarCenterLabel && !state.isMobile) {
-        dom.radarCenterLabel.textContent = data.host?.name || '这台电脑';
+        setText(dom.radarCenterLabel, data.host?.name || '这台电脑');
       }
-      if (dom.settingsFingerprintText) dom.settingsFingerprintText.textContent = data.fingerprint;
-      if (dom.settingsPinText) dom.settingsPinText.textContent = data.pin;
-      if (dom.modalPinCode) dom.modalPinCode.textContent = data.pin;
-      if (dom.modalDirectUrl) dom.modalDirectUrl.textContent = data.webUrl;
-      if (dom.sandboxDirText) dom.sandboxDirText.textContent = data.downloadDir;
-      if (dom.settingsDirDisplay) dom.settingsDirDisplay.textContent = data.downloadDir;
+      setText(dom.settingsFingerprintText, data.fingerprint);
+      setText(dom.settingsPinText, data.pin);
+      setText(dom.modalPinCode, data.pin);
+      setText(dom.modalDirectUrl, data.webUrl);
+      setText(dom.sandboxDirText, data.downloadDir);
+      setText(dom.settingsDirDisplay, data.downloadDir);
       if (dom.customDownloadDirInput && !dom.customDownloadDirInput.value) {
         dom.customDownloadDirInput.value = data.downloadDir || '';
       }
@@ -1197,16 +1210,11 @@
       state.devicesUpdatedAt = Date.now();
       updatePollStamps();
 
-      if (dom.onlineDeviceCountTag) {
-        dom.onlineDeviceCountTag.textContent = `${state.devices.length} 台在线`;
-      }
+      setText(dom.onlineDeviceCountTag, `${state.devices.length} 台在线`);
 
-      const statusText = document.getElementById('discoveryStatusText');
-      if (statusText) {
-        statusText.textContent = state.devices.length === 0
-          ? '正在查找同一网络里的设备…'
-          : `已找到 ${state.devices.length} 台，仍在持续查找`;
-      }
+      setText(document.getElementById('discoveryStatusText'), state.devices.length === 0
+        ? '正在查找同一网络里的设备…'
+        : `已找到 ${state.devices.length} 台，仍在持续查找`);
 
       renderDevicesGrid();
       renderChatPeersList();
@@ -1230,7 +1238,7 @@
 
   /** The poller is the refresh button, so report when it last spoke. */
   function updatePollStamps() {
-    if (dom.deviceListUpdatedAgo) dom.deviceListUpdatedAgo.textContent = agoText(state.devicesUpdatedAt);
+    setText(dom.deviceListUpdatedAgo, agoText(state.devicesUpdatedAt));
   }
 
   function agoText(timestamp) {
@@ -1279,10 +1287,27 @@
 
     const hintText = document.getElementById('radarHintText');
     if (hintText) {
-      hintText.textContent = state.devices.length === 0
+      setText(hintText, state.devices.length === 0
         ? '在同一 Wi-Fi 下打开另一台设备上的 SafeDrop。'
-        : '点一台设备选中它，然后选文件；没选设备时文件存到本机。';
+        : '点一台设备选中它，然后选文件；没选设备时文件存到本机。');
     }
+
+    const signature = JSON.stringify([
+      state.targetDevice ? [state.targetDevice.id || '', state.targetDevice.ip || ''] : null,
+      state.devices.map(dev => [
+        dev.id || '',
+        dev.ip || '',
+        dev.port || '',
+        dev.name || '',
+        getDeviceDisplayName(dev),
+        dev.os || '',
+        dev.isHost ? 1 : 0,
+        dev.fingerprint || '',
+        peerSessions.has(`${dev.ip}:${dev.port || 8899}`) ? 1 : 0
+      ])
+    ]);
+    if (renderDevicesGrid.signature === signature) return;
+    renderDevicesGrid.signature = signature;
 
     if (state.devices.length === 0) {
       dom.devicesGrid.innerHTML = `
@@ -1820,87 +1845,128 @@
   function renderTransfersList() {
     if (!dom.transfersList) return;
 
+    function transferStatus(t, pct) {
+      if (t.status === 'done') return { text: '已完成', statusClass: 'status-done' };
+      if (t.status === 'failed') return { text: '失败', statusClass: 'status-failed' };
+      if (t.status === 'cancelled') return { text: '已取消', statusClass: 'status-queued' };
+      if (t.status === 'queued') {
+        const position = state.transferQueue.findIndex(task => task.id === t.id);
+        return { text: position >= 0 ? `排队 ${position + 1}` : '排队中', statusClass: 'status-queued' };
+      }
+      return { text: `${pct}%`, statusClass: 'status-transferring' };
+    }
+
     if (state.tasks.length === 0) {
-      dom.transfersList.innerHTML = '';
+      if (renderTransfersList.signature !== '[]') {
+        renderTransfersList.signature = '[]';
+        renderTransfersList.rows = [];
+        dom.transfersList.innerHTML = '';
+      }
       if (dom.noTransfersEmpty) dom.noTransfersEmpty.style.display = 'flex';
       return;
     }
 
     if (dom.noTransfersEmpty) dom.noTransfersEmpty.style.display = 'none';
-    dom.transfersList.innerHTML = state.tasks.map(t => {
+
+    const signature = JSON.stringify(state.tasks.map(t => [
+      t.id,
+      t.fileName,
+      t.targetName || '',
+      t.status,
+      t.error || '',
+      t.nextAction || '',
+      t.compressionEnabled ? 1 : 0,
+      t.totalChunks,
+      t.status === 'queued' ? state.transferQueue.findIndex(task => task.id === t.id) : -1
+    ]));
+
+    if (renderTransfersList.signature !== signature) {
+      renderTransfersList.signature = signature;
+      dom.transfersList.innerHTML = state.tasks.map(t => {
+        const pct = t.fileSize === 0 ? 100 : Math.min(100, Math.round((t.bytesUploaded / t.fileSize) * 100));
+        const isDone = t.status === 'done';
+        const isFailed = t.status === 'failed';
+        const isCancelled = t.status === 'cancelled';
+        const isQueued = t.status === 'queued';
+        const isTransferring = t.status === 'transferring';
+        const status = transferStatus(t, pct);
+        const statusBadgeText = status.text;
+        const statusClass = status.statusClass;
+
+        const fillState = isDone ? 'is-done' : ((isFailed || isCancelled) ? 'is-failed' : '');
+        const compressionNote = t.compressionEnabled
+          ? `<span class="compression-note">文本已压缩</span>`
+          : '';
+
+        // A failed row is the one place the app must not just report: it says what to do
+        // next and offers the two actions that actually exist.
+        let foot = '';
+        if (isFailed) {
+          foot = `
+            <p class="transfer-error"><span>${escapeHtml(t.error || '传输没有完成。')}</span></p>
+            ${t.nextAction ? `<p class="transfer-error"><span class="field-error-hint">${escapeHtml(t.nextAction)}</span></p>` : ''}
+            <div class="transfer-actions">
+              <button class="btn btn-primary btn-sm retry-task-btn" data-task-id="${escapeHtml(t.id)}">重试</button>
+              <button class="btn btn-ghost btn-sm cancel-task-btn" data-task-id="${escapeHtml(t.id)}">取消</button>
+            </div>
+          `;
+        } else if (isTransferring || isQueued) {
+          foot = `
+            <div class="transfer-actions">
+              <button class="btn btn-ghost btn-sm cancel-task-btn" data-task-id="${escapeHtml(t.id)}">取消</button>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="transfer-item ${isFailed ? 'status-failed-row' : ''}">
+            <div class="transfer-head">
+              <span class="transfer-file-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
+                  <polyline points="13 2 13 9 20 9"></polyline>
+                </svg>
+                <span title="${escapeHtml(t.fileName)}">${escapeHtml(t.fileName)}</span>
+                <span class="transfer-target-name">到 ${escapeHtml(t.targetName || '本机')}</span>
+              </span>
+              <span class="transfer-status-badge ${statusClass}">${statusBadgeText}</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${fillState}" style="width: ${pct}%;"></div>
+            </div>
+            <div class="transfer-foot">
+              <span class="transfer-foot-left">${formatBytes(t.bytesUploaded)} / ${formatBytes(t.fileSize)} · ${t.currentChunk}/${t.totalChunks} 块</span>
+              <span><span class="transfer-speed-text">${escapeHtml(t.speed || '')}${t.eta ? ' · ' + escapeHtml(t.eta) : ''}</span>${compressionNote}</span>
+            </div>
+            ${foot}
+          </div>
+        `;
+      }).join('');
+
+      dom.transfersList.querySelectorAll('.retry-task-btn').forEach(btn => {
+        btn.addEventListener('click', () => retryTask(btn.getAttribute('data-task-id')));
+      });
+      dom.transfersList.querySelectorAll('.cancel-task-btn').forEach(btn => {
+        btn.addEventListener('click', () => cancelTask(btn.getAttribute('data-task-id')));
+      });
+      renderTransfersList.rows = Array.from(dom.transfersList.querySelectorAll('.transfer-item')).map(row => ({
+        fill: row.querySelector('.progress-fill'),
+        badge: row.querySelector('.transfer-status-badge'),
+        left: row.querySelector('.transfer-foot-left'),
+        right: row.querySelector('.transfer-speed-text')
+      }));
+    }
+
+    const rows = renderTransfersList.rows || [];
+    state.tasks.forEach((t, index) => {
+      const refs = rows[index];
+      if (!refs) return;
       const pct = t.fileSize === 0 ? 100 : Math.min(100, Math.round((t.bytesUploaded / t.fileSize) * 100));
-      const isDone = t.status === 'done';
-      const isFailed = t.status === 'failed';
-      const isCancelled = t.status === 'cancelled';
-      const isQueued = t.status === 'queued';
-      const isTransferring = t.status === 'transferring';
-
-      let statusBadgeText = '';
-      let statusClass = 'status-transferring';
-      if (isDone) { statusBadgeText = '已完成'; statusClass = 'status-done'; }
-      else if (isFailed) { statusBadgeText = '失败'; statusClass = 'status-failed'; }
-      else if (isCancelled) { statusBadgeText = '已取消'; statusClass = 'status-queued'; }
-      else if (isQueued) {
-        const position = state.transferQueue.findIndex(task => task.id === t.id);
-        statusBadgeText = position >= 0 ? `排队 ${position + 1}` : '排队中';
-        statusClass = 'status-queued';
-      } else { statusBadgeText = `${pct}%`; }
-
-      const fillState = isDone ? 'is-done' : ((isFailed || isCancelled) ? 'is-failed' : '');
-      const compressionNote = t.compressionEnabled
-        ? `<span class="compression-note">文本已压缩</span>`
-        : '';
-
-      // A failed row is the one place the app must not just report: it says what to do
-      // next and offers the two actions that actually exist.
-      let foot = '';
-      if (isFailed) {
-        foot = `
-          <p class="transfer-error"><span>${escapeHtml(t.error || '传输没有完成。')}</span></p>
-          ${t.nextAction ? `<p class="transfer-error"><span class="field-error-hint">${escapeHtml(t.nextAction)}</span></p>` : ''}
-          <div class="transfer-actions">
-            <button class="btn btn-primary btn-sm retry-task-btn" data-task-id="${escapeHtml(t.id)}">重试</button>
-            <button class="btn btn-ghost btn-sm cancel-task-btn" data-task-id="${escapeHtml(t.id)}">取消</button>
-          </div>
-        `;
-      } else if (isTransferring || isQueued) {
-        foot = `
-          <div class="transfer-actions">
-            <button class="btn btn-ghost btn-sm cancel-task-btn" data-task-id="${escapeHtml(t.id)}">取消</button>
-          </div>
-        `;
-      }
-
-      return `
-        <div class="transfer-item ${isFailed ? 'status-failed-row' : ''}">
-          <div class="transfer-head">
-            <span class="transfer-file-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
-                <polyline points="13 2 13 9 20 9"></polyline>
-              </svg>
-              <span title="${escapeHtml(t.fileName)}">${escapeHtml(t.fileName)}</span>
-              <span class="transfer-target-name">到 ${escapeHtml(t.targetName || '本机')}</span>
-            </span>
-            <span class="transfer-status-badge ${statusClass}">${statusBadgeText}</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill ${fillState}" style="width: ${pct}%;"></div>
-          </div>
-          <div class="transfer-foot">
-            <span>${formatBytes(t.bytesUploaded)} / ${formatBytes(t.fileSize)} · ${t.currentChunk}/${t.totalChunks} 块</span>
-            <span>${escapeHtml(t.speed || '')}${t.eta ? ' · ' + escapeHtml(t.eta) : ''}${compressionNote}</span>
-          </div>
-          ${foot}
-        </div>
-      `;
-    }).join('');
-
-    dom.transfersList.querySelectorAll('.retry-task-btn').forEach(btn => {
-      btn.addEventListener('click', () => retryTask(btn.getAttribute('data-task-id')));
-    });
-    dom.transfersList.querySelectorAll('.cancel-task-btn').forEach(btn => {
-      btn.addEventListener('click', () => cancelTask(btn.getAttribute('data-task-id')));
+      const width = `${pct}%`;
+      if (refs.fill && refs.fill.style.width !== width) refs.fill.style.width = width;
+      setText(refs.badge, transferStatus(t, pct).text);
+      setText(refs.left, `${formatBytes(t.bytesUploaded)} / ${formatBytes(t.fileSize)} · ${t.currentChunk}/${t.totalChunks} 块`);
+      setText(refs.right, `${t.speed || ''}${t.eta ? ' · ' + t.eta : ''}`);
     });
   }
 
@@ -2219,9 +2285,34 @@
   function renderChatPeersList() {
     if (!dom.chatPeersList) return;
 
-    if (dom.chatPeerCountBadge) {
-      dom.chatPeerCountBadge.textContent = state.devices.length;
-    }
+    setText(dom.chatPeerCountBadge, state.devices.length);
+
+    const signature = JSON.stringify([
+      state.activeChatPeerId || null,
+      state.devices.map(dev => {
+        const history = state.peerHistories[dev.id] || [];
+        const lastItem = history[history.length - 1];
+        let lastText = '还没有互传记录';
+        if (lastItem) {
+          if (lastItem.type === 'file') {
+            lastText = `文件 ${lastItem.fileName}`;
+          } else {
+            lastText = lastItem.text || '';
+          }
+        }
+        return [
+          dev.id || '',
+          dev.name || '',
+          getDeviceDisplayName(dev),
+          dev.os || '',
+          dev.isHost ? 1 : 0,
+          peerSessions.has(`${dev.ip}:${dev.port || 8899}`) ? 1 : 0,
+          lastText
+        ];
+      })
+    ]);
+    if (renderChatPeersList.signature === signature) return;
+    renderChatPeersList.signature = signature;
 
     if (state.devices.length === 0) {
       dom.chatPeersList.innerHTML = `
@@ -2604,8 +2695,8 @@
       const data = await res.json();
       state.filesUpdatedAt = Date.now();
       if (data.downloadDir) {
-        if (dom.sandboxDirText) dom.sandboxDirText.textContent = data.downloadDir;
-        if (dom.settingsDirDisplay) dom.settingsDirDisplay.textContent = data.downloadDir;
+        setText(dom.sandboxDirText, data.downloadDir);
+        setText(dom.settingsDirDisplay, data.downloadDir);
       }
       renderFilesList(data.files || []);
     } catch (_) {}
@@ -2613,6 +2704,10 @@
 
   function renderFilesList(files) {
     if (!dom.filesList) return;
+
+    const signature = JSON.stringify(files.map(f => [f.name, f.size, f.mtime]));
+    if (renderFilesList.signature === signature) return;
+    renderFilesList.signature = signature;
 
     if (files.length === 0) {
       dom.filesList.innerHTML = `
@@ -3151,6 +3246,12 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function setText(el, value) {
+    if (!el) return;
+    const text = String(value);
+    if (el.textContent !== text) el.textContent = text;
   }
 
   // Start application on DOMContentLoaded

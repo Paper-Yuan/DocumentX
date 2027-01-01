@@ -35,6 +35,7 @@ const NEW_VAULT = path.join(TMP, 'vault-2');
 const WRAPPER = path.join(TMP, 'relay-wrapper.js');
 const CONTROL = path.join(TMP, 'relay-control.json');
 const RELAY_LOG = path.join(TMP, 'relay-log.jsonl');
+const NET_LOG = path.join(TMP, 'network-interface-calls.txt');
 const RELAY_CANDIDATES = ['10.200.200.200', '10.200.200.201'];
 
 let hub = null;
@@ -96,11 +97,20 @@ before(async () => {
   }, null, 2));
   fs.writeFileSync(CONTROL, JSON.stringify({ mode: 'timeout', delayMs: 30 }));
   fs.writeFileSync(RELAY_LOG, '');
+  fs.writeFileSync(NET_LOG, '0');
 
   fs.writeFileSync(WRAPPER, `
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const { EventEmitter } = require('events');
+let networkInterfaceCalls = 0;
+const realNetworkInterfaces = os.networkInterfaces;
+os.networkInterfaces = function () {
+  networkInterfaceCalls++;
+  try { fs.writeFileSync(process.env.TEST_NET_LOG, String(networkInterfaceCalls)); } catch (_) {}
+  return realNetworkInterfaces.apply(this, arguments);
+};
 const targets = new Set((process.env.TEST_RELAY_HOSTS || '').split(',').filter(Boolean));
 const controlPath = process.env.TEST_RELAY_CONTROL;
 const logPath = process.env.TEST_RELAY_LOG;
@@ -147,7 +157,8 @@ require(process.env.TEST_HUB_SERVER);
       TEST_HUB_SERVER: SERVER,
       TEST_RELAY_HOSTS: RELAY_CANDIDATES.join(','),
       TEST_RELAY_CONTROL: CONTROL,
-      TEST_RELAY_LOG: RELAY_LOG
+      TEST_RELAY_LOG: RELAY_LOG,
+      TEST_NET_LOG: NET_LOG
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -192,6 +203,20 @@ test('#10(a) changing the vault directory keeps saved device names', async () =>
   const saved = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
   assert.equal(saved.downloadDir, path.resolve(NEW_VAULT));
   assert.equal(saved.deviceNames['fp-alice-0001'], 'Alice', 'deviceNames were wiped by the directory change');
+});
+
+test('/api/v1/info reuses the cached network interface list', async () => {
+  const before = Number(fs.readFileSync(NET_LOG, 'utf8'));
+  const first = JSON.parse((await request('/api/v1/info')).body);
+  const second = JSON.parse((await request('/api/v1/info')).body);
+  const third = JSON.parse((await request('/api/v1/info')).body);
+  const after = Number(fs.readFileSync(NET_LOG, 'utf8'));
+  assert.equal(after, before, `os.networkInterfaces() was called ${after - before} times across three /api/v1/info requests`);
+  assert.equal(first.code, 0);
+  assert.ok(Array.isArray(first.availableIps));
+  assert.equal(first.localIp, second.localIp);
+  assert.deepEqual(first.availableIps, second.availableIps);
+  assert.deepEqual(first.availableIps, third.availableIps);
 });
 
 test('#10(b) radar blip radius follows each device lastSeen', () => {

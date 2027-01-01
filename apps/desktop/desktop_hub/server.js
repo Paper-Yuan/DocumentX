@@ -79,9 +79,23 @@ function saveTrust(rows) {
 const TLS_ENABLED = process.env.SAFEDROP_TLS !== 'off';
 const TLS_PORT = process.env.TLS_PORT ? parseInt(process.env.TLS_PORT) : PORT + 1;
 
+const NETWORK_INTERFACES_TTL_MS = 30000;
+let networkInterfacesCache = null;
+let networkInterfacesCacheAt = 0;
+
+/** Interfaces rarely change; cache the list briefly instead of querying the OS per request. */
+function getNetworkInterfaces() {
+  const now = Date.now();
+  if (!networkInterfacesCache || now - networkInterfacesCacheAt >= NETWORK_INTERFACES_TTL_MS) {
+    networkInterfacesCache = os.networkInterfaces();
+    networkInterfacesCacheAt = now;
+  }
+  return networkInterfacesCache;
+}
+
 // Discover all valid local IPv4 LAN addresses, filtering virtual / TUN adapters
 function getAllLocalIps() {
-  const interfaces = os.networkInterfaces();
+  const interfaces = getNetworkInterfaces();
   const ips = [];
   for (const name of Object.keys(interfaces)) {
     const lower = name.toLowerCase();
@@ -99,7 +113,7 @@ function getAllLocalIps() {
 
 // Discover all active subnet broadcast addresses (e.g. 192.168.1.255)
 function getSubnetBroadcastIps() {
-  const interfaces = os.networkInterfaces();
+  const interfaces = getNetworkInterfaces();
   const bcasts = [];
   for (const name of Object.keys(interfaces)) {
     const lower = name.toLowerCase();

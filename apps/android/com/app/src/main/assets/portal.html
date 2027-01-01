@@ -1520,6 +1520,11 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
         });
 
         setInterval(updateFilesStamp, 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) return;
+          updateFilesStamp();
+          if (session.active) fetchFiles();
+        });
       }
 
       // 2. Fetch host info
@@ -2029,43 +2034,74 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
 
       function renderTasks() {
         const activeCount = state.tasks.filter(t => t.status === 'transferring').length;
-        dom.taskStatsText.textContent = activeCount > 0 ? `进行中 ${activeCount} 项` : '全部任务完成';
-        dom.taskQueueCard.style.display = state.tasks.length ? 'flex' : 'none';
+        setText(dom.taskStatsText, activeCount > 0 ? `进行中 ${activeCount} 项` : '全部任务完成');
+        const queueDisplay = state.tasks.length ? 'flex' : 'none';
+        if (dom.taskQueueCard.style.display !== queueDisplay) dom.taskQueueCard.style.display = queueDisplay;
 
-        dom.taskItemsContainer.innerHTML = state.tasks.map(t => {
+        const signature = JSON.stringify(state.tasks.map(t => [
+          t.id,
+          t.name,
+          t.status,
+          t.error || '',
+          t.totalChunks
+        ]));
+
+        if (renderTasks.signature !== signature) {
+          renderTasks.signature = signature;
+          dom.taskItemsContainer.innerHTML = state.tasks.map(t => {
+            const pct = t.size === 0 ? 100 : Math.min(100, Math.round((t.uploaded / t.size) * 100));
+            const fillClass = t.status === 'done' ? 'done' : (t.status === 'error' ? 'error' : '');
+            const badge = t.status === 'done' ? '已完成' : (t.status === 'error' ? '失败' : `${pct}%`);
+            const actions = t.status === 'error' ? `
+              <div class="task-actions">
+                <button type="button" class="btn-mini is-primary" data-retry="${escapeHtml(t.id)}">重试</button>
+                <button type="button" class="btn-mini" data-cancel="${escapeHtml(t.id)}">取消</button>
+              </div>
+            ` : '';
+            return `
+              <div class="task-item">
+                <div class="task-item-head">
+                  <span class="task-file-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
+                  <span class="task-status-badge ${t.status}">${badge}</span>
+                </div>
+                <div class="task-progress-bar">
+                  <div class="task-progress-fill ${fillClass}" style="width: ${pct}%;"></div>
+                </div>
+                <div class="task-item-foot">
+                  <span class="task-foot-left">${formatBytes(t.uploaded)} / ${formatBytes(t.size)} · ${t.currentChunk}/${t.totalChunks} 块</span>
+                  <span class="task-speed-text">${escapeHtml(t.speed || '')}</span>
+                </div>
+                ${t.error ? `<p class="task-error"><strong>没传完。</strong> ${escapeHtml(t.error)}</p>` : ''}
+                ${actions}
+              </div>
+            `;
+          }).join('');
+
+          dom.taskItemsContainer.querySelectorAll('[data-retry]').forEach(btn => {
+            btn.addEventListener('click', () => retryTask(btn.getAttribute('data-retry')));
+          });
+          dom.taskItemsContainer.querySelectorAll('[data-cancel]').forEach(btn => {
+            btn.addEventListener('click', () => cancelTask(btn.getAttribute('data-cancel')));
+          });
+          renderTasks.rows = Array.from(dom.taskItemsContainer.querySelectorAll('.task-item')).map(row => ({
+            fill: row.querySelector('.task-progress-fill'),
+            badge: row.querySelector('.task-status-badge'),
+            left: row.querySelector('.task-foot-left'),
+            right: row.querySelector('.task-speed-text')
+          }));
+        }
+
+        const rows = renderTasks.rows || [];
+        state.tasks.forEach((t, index) => {
+          const refs = rows[index];
+          if (!refs) return;
           const pct = t.size === 0 ? 100 : Math.min(100, Math.round((t.uploaded / t.size) * 100));
-          const fillClass = t.status === 'done' ? 'done' : (t.status === 'error' ? 'error' : '');
+          const width = `${pct}%`;
+          if (refs.fill && refs.fill.style.width !== width) refs.fill.style.width = width;
           const badge = t.status === 'done' ? '已完成' : (t.status === 'error' ? '失败' : `${pct}%`);
-          const actions = t.status === 'error' ? `
-            <div class="task-actions">
-              <button type="button" class="btn-mini is-primary" data-retry="${escapeHtml(t.id)}">重试</button>
-              <button type="button" class="btn-mini" data-cancel="${escapeHtml(t.id)}">取消</button>
-            </div>
-          ` : '';
-          return `
-            <div class="task-item">
-              <div class="task-item-head">
-                <span class="task-file-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
-                <span class="task-status-badge ${t.status}">${badge}</span>
-              </div>
-              <div class="task-progress-bar">
-                <div class="task-progress-fill ${fillClass}" style="width: ${pct}%;"></div>
-              </div>
-              <div class="task-item-foot">
-                <span>${formatBytes(t.uploaded)} / ${formatBytes(t.size)} · ${t.currentChunk}/${t.totalChunks} 块</span>
-                <span>${escapeHtml(t.speed || '')}</span>
-              </div>
-              ${t.error ? `<p class="task-error"><strong>没传完。</strong> ${escapeHtml(t.error)}</p>` : ''}
-              ${actions}
-            </div>
-          `;
-        }).join('');
-
-        dom.taskItemsContainer.querySelectorAll('[data-retry]').forEach(btn => {
-          btn.addEventListener('click', () => retryTask(btn.getAttribute('data-retry')));
-        });
-        dom.taskItemsContainer.querySelectorAll('[data-cancel]').forEach(btn => {
-          btn.addEventListener('click', () => cancelTask(btn.getAttribute('data-cancel')));
+          setText(refs.badge, badge);
+          setText(refs.left, `${formatBytes(t.uploaded)} / ${formatBytes(t.size)} · ${t.currentChunk}/${t.totalChunks} 块`);
+          setText(refs.right, t.speed || '');
         });
       }
 
@@ -2081,6 +2117,9 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
       // 5. Fetch & render files for download
       async function fetchFiles() {
         if (!session.active) return;
+        if (document.hidden) return;
+        if (fetchFiles.pending) { fetchFiles.queued = true; return; }
+        fetchFiles.pending = true;
         try {
           const requestSession = session.id;
           const res = await fetch('/api/v1/files/list', { headers: withSession() });
@@ -2103,26 +2142,38 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
             updateFilesStamp();
             renderFilesList();
           }
-        } catch (_) {}
+        } catch (_) {} finally {
+          fetchFiles.pending = false;
+          if (fetchFiles.queued) {
+            fetchFiles.queued = false;
+            if (session.active && !document.hidden) fetchFiles();
+          }
+        }
       }
 
       /** The list polls, so the readout replaces the refresh button. */
       function updateFilesStamp() {
         if (!dom.filesUpdatedAgo) return;
-        if (!state.filesUpdatedAt) { dom.filesUpdatedAgo.textContent = '等待读取'; return; }
+        if (document.hidden) return;
+        if (!state.filesUpdatedAt) { setText(dom.filesUpdatedAgo, '等待读取'); return; }
         const seconds = Math.max(0, Math.round((Date.now() - state.filesUpdatedAt) / 1000));
-        dom.filesUpdatedAgo.textContent = seconds < 2 ? '刚刚更新' : (seconds < 60 ? `${seconds} 秒前更新` : `${Math.floor(seconds / 60)} 分钟前更新`);
+        setText(dom.filesUpdatedAgo, seconds < 2 ? '刚刚更新' : (seconds < 60 ? `${seconds} 秒前更新` : `${Math.floor(seconds / 60)} 分钟前更新`));
       }
 
       function renderFilesList() {
-        if (!state.files || state.files.length === 0) {
+        const files = state.files || [];
+        const signature = JSON.stringify(files.map(f => [f.name, f.size, f.mtime]));
+        if (renderFilesList.signature === signature) return;
+        renderFilesList.signature = signature;
+
+        if (files.length === 0) {
           dom.filesEmptyPlaceholder.style.display = 'flex';
           dom.filesListContainer.innerHTML = '';
           return;
         }
 
         dom.filesEmptyPlaceholder.style.display = 'none';
-        const rowsHtml = state.files.map(f => {
+        const rowsHtml = files.map(f => {
           const timeStr = f.mtime ? formatTimestamp(f.mtime) : '';
           return `
             <div class="file-row">
@@ -2249,6 +2300,12 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;')
           .replace(/'/g, '&#039;');
+      }
+
+      function setText(el, value) {
+        if (!el) return;
+        const text = String(value);
+        if (el.textContent !== text) el.textContent = text;
       }
 
       let toastTimer = null;
