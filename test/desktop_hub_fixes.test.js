@@ -332,8 +332,14 @@ test('#10(d) message cursors are hub-assigned and monotonic', async () => {
 
 test('#10(e) portal starts file polling only once a session is active', () => {
   const portalSource = fs.readFileSync(PORTAL, 'utf8');
-  assert.equal(fs.readFileSync(ANDROID_PORTAL, 'utf8'), portalSource,
-    'desktop and APK portal.html copies drifted apart');
+  const androidBuild = fs.readFileSync(path.join(ROOT, 'apps', 'android', 'com', 'app', 'build.gradle'), 'utf8');
+  assert.match(androidBuild, /tasks\.register\('copySafeDropPortal',\s*Copy\)[\s\S]*?portal\.html/,
+    'the Android build must copy the desktop portal into its assets');
+  assert.match(androidBuild, /preBuild\.dependsOn\([^)]*portalAsset/, 'portal sync must run before preBuild');
+  if (fs.existsSync(ANDROID_PORTAL)) {
+    assert.equal(fs.readFileSync(ANDROID_PORTAL, 'utf8'), portalSource,
+      'desktop and generated APK portal.html copies drifted apart');
+  }
 
   const match = portalSource.match(/function startFilePolling\(\) \{[\s\S]*?\n      \}/);
   assert.ok(match, 'startFilePolling() not found in portal.html');

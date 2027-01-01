@@ -103,7 +103,7 @@ node scripts/protocol.js gen     # 重写 apps/desktop/desktop_hub/protocol.gen.
 node scripts/protocol.js check   # 在内存里重算这两份，并断言浏览器侧的手写字面量
 ```
 
-四份实现分别是：Node hub（`protocol.gen.js`）、Kotlin（`ProtocolConst.kt`）、桌面界面的 `app.js`、门户的 `portal.html`。前两份由 `gen` 生成，后两份**只能断言**——它们是从磁盘直读的普通脚本，塞一个生成的 `import` 进去就意味着多一份要被服务到的文件，而门户根本没有构建步骤。
+四份实现分别是：Node hub（`protocol.gen.js`）、Kotlin（`ProtocolConst.kt`）、桌面界面的 `app.js`、门户的 `portal.html`。前两份由 `gen` 整文件生成；两个浏览器页面不能 `import`（它们是从磁盘直读的普通脚本，门户还要原样进 APK 资产），所以 `gen` 把共享的 `SafeDropCrypto` 块内联写入两页的 `GENERATED:browser-crypto` 标记之间，其余浏览器字面量由 `check` 断言。
 
 改 `crypto` 或 `headers` 下的任何东西都会改变线格式，因此必须同时做三件事：
 
@@ -113,17 +113,16 @@ node scripts/protocol.js check   # 在内存里重算这两份，并断言浏览
 
 只有**跨端**的值才进 `protocol.json`。单端调参（Android socket 读超时、hub 的设备过期时间、各家偏好的分块大小）留在原地——写一份没人读的东西不叫契约，叫文档表演。分块步长就是典型的单端调参：桌面 4 MB、Android 1 MB、门户 1 MB，`protocol.json` 记录它但**不**断言三者相等；步长本身已经在 AAD 里，所以不同不会破坏认证。
 
-## `portal.html` 必须自包含，而且两份要逐字节一致
+## `portal.html` 必须自包含，且只有一份源文件
 
-`apps/desktop/desktop_hub/public/portal.html` 与 `apps/android/com/app/src/main/assets/portal.html` 必须是同一份内容，`scripts/protocol.js check` 会直接比对文件字节。
+`apps/desktop/desktop_hub/public/portal.html` 是门户的唯一源文件。Android 的 `apps/android/com/app/src/main/assets/portal.html` 不入库（`.gitignore` 忽略），由 `apps/android/com/app/build.gradle` 的 `copySafeDropPortal` 任务在 `preBuild` 之前用纯 Gradle 复制过去；`scripts/protocol.js check` 会验证这条 Gradle 连线、忽略项，以及本机已生成的那份是否与源文件逐字节一致。
 
 原因：门户的设计前提是"任何设备零安装打开就能用"，所以它不能 import 模块、不能外链字体或 CDN（外链字体会让一个要在无出口网络的局域网上工作的页面被远端主机卡住），并且手机端的接收服务是**原样吐这份 asset**，没有构建期注入这一步。
 
 因此改门户的正确顺序是：
 
-1. 只改 `apps/desktop/desktop_hub/public/portal.html`；
-2. 整文件复制到 `apps/android/com/app/src/main/assets/portal.html`（不要手工同步改动，两份差一个空格 check 就红）；
-3. 跑 `node scripts/protocol.js check`。
+1. 只改 `apps/desktop/desktop_hub/public/portal.html`（改 `SafeDropCrypto` 则改 `scripts/protocol.js` 里的模板并跑 `node scripts/protocol.js gen`，两页会同时更新）；
+2. 跑 `node scripts/protocol.js check`（本地若已有旧的生成副本，需要重新构建 Android 或重新跑 Gradle 的 `copySafeDropPortal`）。
 
 门户里的加密代码（`SafeDropCrypto`）是被测试真跑的：`encryption_e2e.js` Section 10 会把它从 HTML 里抠出来、在 Node 里执行、并用 64 字节步长上传 21 个块。也就是说改这段代码，行为会被验证，不只是被 diff 看一眼。
 

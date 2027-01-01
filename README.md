@@ -162,7 +162,7 @@ DocumentX/
 │   │   └── installer/                # Windows 自解压安装包构建（C# 向导 + Node 打包脚本）
 │   ├── android/
 │   │   ├── com/                      # Android 工程（Kotlin + ViewBinding，minSdk 26 / targetSdk 34）
-│   │   │   ├── app/src/main/assets/portal.html   # 必须与桌面端那份逐字节一致
+│   │   │   ├── app/src/main/assets/portal.html   # 构建时由 Gradle 从桌面端 public/portal.html 复制（不入库）
 │   │   │   └── app/src/main/java/com/safedrop/mobile/
 │   │   │       ├── core/crypto/      # CryptoEngine.kt + 生成的 ProtocolConst.kt
 │   │   │       ├── core/network/     # 发现、HTTP 客户端、组播锁

@@ -8,7 +8,14 @@ def licenseAssets = tasks.register('copySafeDropLicense', Sync) {
     into layout.buildDirectory.dir('generated/safedropLicense')
 }
 
-preBuild.dependsOn(licenseAssets)
+// The portal is authored once in the desktop hub's public folder; the APK asset is a build-time
+// copy so the phone always serves exactly the page the desktop serves.
+def portalAsset = tasks.register('copySafeDropPortal', Copy) {
+    from rootProject.file('../../../apps/desktop/desktop_hub/public/portal.html')
+    into layout.projectDirectory.dir('src/main/assets')
+}
+
+preBuild.dependsOn(licenseAssets, portalAsset)
 
 android {
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/safedropLicense'))

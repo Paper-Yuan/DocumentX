@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Android 门户资产改为构建期生成：`apps/android/com/app/build.gradle` 新增 `copySafeDropPortal` 任务，在 `preBuild` 之前用纯 Gradle 把桌面端 `public/portal.html` 复制到 `app/src/main/assets/portal.html`，仓库不再提交第二份副本；`scripts/protocol.js check` 改为校验 Gradle 连线、`.gitignore` 与本机已生成副本是否与源文件一致。
+- 浏览器端 `SafeDropCrypto` 收敛为 `scripts/protocol.js` 里的唯一模板，由 `node scripts/protocol.js gen` 同时内联写入 `app.js` 与 `portal.html`（两页仍保持自包含、不新增运行时请求），`check` 校验两处生成区域与 `protocol.json` 一致。
 - 桌面端与门户减少空闲轮询和整块 DOM 重绘：设备网格、会话侧栏、文件列表按数据签名跳过未变化的渲染，传输列表进度改为原地更新进度条与文本，后台标签页的消息轮询降频到 6 秒，门户隐藏时暂停文件轮询并防止请求重入，`/api/v1/info` 缓存网卡列表 30 秒，时间戳文本未变时不再重复写入。
 - Android 端接收文件列表的目录刷新移到 IO 线程且列表未变时不再通知 adapter；局域网 TCP 兜底扫描限制为 24 并发，只在首次启动、手动刷新（点按雷达卡片）或网络变化时执行并在 `onPause` 取消；Flutter 扫描在收到首台设备后再等 400ms 空闲即返回（仍以 3.8s 为上限），并复用已打开的发现库句柄。
 

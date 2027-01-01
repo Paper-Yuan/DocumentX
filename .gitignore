@@ -58,6 +58,9 @@ apps/android/com/keystore.properties
 *.jks
 *.keystore
 
+# APK portal asset: copied from apps/desktop/desktop_hub/public/portal.html by Gradle before preBuild
+apps/android/com/app/src/main/assets/portal.html
+
 # Installer build intermediates
 apps/desktop/installer/build_staging/
 apps/desktop/installer/payload.zip

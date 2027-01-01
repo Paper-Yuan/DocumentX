@@ -47,7 +47,7 @@ apps/android/
         └── src/
             ├── main/
             │   ├── AndroidManifest.xml
-            │   ├── assets/portal.html          # 内置 Web 门户（与桌面端同源）
+            │   ├── assets/portal.html          # 构建时由 Gradle 从桌面端 public/portal.html 复制（不入库）
             │   ├── java/com/safedrop/mobile/
             │   │   ├── SafeDropApp.kt          # Application (BouncyCastle 注入、通知渠道)
             │   │   ├── core/
