@@ -48,6 +48,11 @@ function hex(buffer) {
   return Buffer.from(buffer).toString('hex');
 }
 
+/** Same CRLF normalization as scripts/protocol.js: Windows checkouts must compare equal. */
+function normalize(text) {
+  return text.replace(/\r\n/g, '\n');
+}
+
 /** A payload of an obvious pattern, so a framing bug cannot pass as data. */
 function pattern(length) {
   const out = Buffer.alloc(length);
@@ -145,7 +150,7 @@ function build() {
 if (process.argv.includes('--check')) {
   const source = build();
   const committed = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : null;
-  if (committed !== source) {
+  if (committed === null || normalize(committed) !== normalize(source)) {
     console.error(`${OUT_REL} is not what the current code produces. Run: node scripts/gen-vectors.js`);
     process.exit(1);
   }

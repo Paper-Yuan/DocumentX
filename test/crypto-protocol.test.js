@@ -10,9 +10,11 @@
  */
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const PROTO = require(path.join(ROOT, 'apps/desktop/desktop_hub/crypto_protocol'));
@@ -154,4 +156,35 @@ test('both curves round-trip a raw public key through the SPKI prefix', () => {
 
 test('the committed vectors are reproducible from the current code', () => {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/gen-vectors.js'), '--check'], { cwd: ROOT, stdio: 'pipe' });
+});
+
+test('the vector check passes against a CRLF checkout and still catches real drift', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'safedrop-vectors-'));
+  try {
+    for (const rel of [
+      'scripts/gen-vectors.js',
+      'apps/desktop/desktop_hub/crypto_protocol.js',
+      'apps/desktop/desktop_hub/protocol.gen.js'
+    ]) {
+      const dest = path.join(tmp, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, rel), dest);
+    }
+    const vectorRel = 'test/vectors/e2e-v2.json';
+    const vectorDest = path.join(tmp, vectorRel);
+    fs.mkdirSync(path.dirname(vectorDest), { recursive: true });
+    const lf = fs.readFileSync(path.join(ROOT, vectorRel), 'utf8').replace(/\r\n/g, '\n');
+    const crlf = lf.replace(/\n/g, '\r\n');
+    fs.writeFileSync(vectorDest, crlf, 'utf8');
+
+    const checkScript = path.join(tmp, 'scripts/gen-vectors.js');
+    const ok = spawnSync(process.execPath, [checkScript, '--check'], { cwd: tmp, encoding: 'utf8' });
+    assert.strictEqual(ok.status, 0, `a CRLF checkout must still match: ${ok.stderr}`);
+
+    fs.writeFileSync(vectorDest, crlf.replace(VECTORS.protocol, `${VECTORS.protocol}-drift`), 'utf8');
+    const drifted = spawnSync(process.execPath, [checkScript, '--check'], { cwd: tmp, encoding: 'utf8' });
+    assert.notStrictEqual(drifted.status, 0, 'a changed vector must still fail the check');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

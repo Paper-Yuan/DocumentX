@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Hub 请求入口现在会兜底解析异常：畸形 Host、畸形百分号路径与畸形 HTTP 帧返回 4xx JSON 而不再终止进程；金向量检查在 CRLF 检出下也会通过。
+
 ## [2.1.0] - 2027-01-02
 
 ### Added

@@ -820,6 +820,30 @@ function handleEncryptedChunk(ctx) {
 // Create HTTP server
 const server = http.createServer(handleIncomingRequest);
 
+/**
+ * Requests the HTTP parser rejects never reach handleIncomingRequest. Answer them with a
+ * bounded 400 JSON response so a malformed frame cannot surface as an unhandled socket error.
+ */
+function handleClientError(err, socket) {
+  if (err && err.code === 'ECONNRESET') {
+    socket.destroy();
+    return;
+  }
+  if (!socket.writable) {
+    socket.destroy();
+    return;
+  }
+  const body = JSON.stringify({ error: 'Bad Request' });
+  socket.end(
+    'HTTP/1.1 400 Bad Request\r\n' +
+    'Content-Type: application/json; charset=utf-8\r\n' +
+    `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+    'Connection: close\r\n\r\n' +
+    body
+  );
+}
+server.on('clientError', handleClientError);
+
 /** Request headers the protocol allows a browser to send; derived so none can be forgotten. */
 const CORS_ALLOW_HEADERS = ['Content-Type'].concat(Object.values(cryptoProtocol.HEADERS)).join(', ');
 
@@ -845,8 +869,24 @@ function allowedCorsOrigin(req) {
 /**
  * HTTP and HTTPS share one request handler, so behaviour cannot drift between them.
  * `req.socket.encrypted` distinguishes the two when a response needs to know.
+ *
+ * Anything thrown while routing one request must stay inside that request: a malformed Host,
+ * URL or percent-escape is a bad request, not a reason to take the hub down for every peer.
  */
 function handleIncomingRequest(req, res) {
+  try {
+    routeIncomingRequest(req, res);
+  } catch (err) {
+    console.error(`[SafeDrop] Request failed: ${err && err.message ? err.message : err}`);
+    if (!res.headersSent) {
+      jsonResponse(res, 500, { error: 'Internal Server Error' });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
+}
+
+function routeIncomingRequest(req, res) {
   // CORS support
   const allowedOrigin = allowedCorsOrigin(req);
   if (allowedOrigin) {
@@ -864,7 +904,13 @@ function handleIncomingRequest(req, res) {
     return;
   }
 
-  const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let urlObj;
+  try {
+    urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  } catch (_) {
+    jsonResponse(res, 400, { error: 'Bad Request: malformed request URL or Host header' });
+    return;
+  }
   const pathname = urlObj.pathname;
 
   // Track client device activity: merge if already known
@@ -898,6 +944,15 @@ function handleIncomingRequest(req, res) {
 
   // Static files server
   handleStatic(pathname, res, req, urlObj);
+}
+
+/** Decode one percent-encoded path segment; malformed escapes return null instead of throwing. */
+function safeDecodeURIComponent(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch (_) {
+    return null;
+  }
 }
 
 // Handle API requests
@@ -1593,7 +1648,11 @@ function handleApi(pathname, req, res, urlObj) {
   // 9. File download GET /api/v1/files/download/:name
   if (pathname.startsWith('/api/v1/files/download/')) {
     if (!ensureAuthorized(req, res)) return;
-    const rawName = decodeURIComponent(pathname.replace('/api/v1/files/download/', ''));
+    const rawName = safeDecodeURIComponent(pathname.replace('/api/v1/files/download/', ''));
+    if (rawName === null) {
+      jsonResponse(res, 400, { error: 'Bad Request: malformed file name encoding' });
+      return;
+    }
     const safeName = sanitizeFileName(rawName);
     const targetFile = path.join(DOWNLOAD_DIR, safeName);
     const resolvedTarget = path.resolve(targetFile);
@@ -1872,6 +1931,7 @@ function startTlsListener() {
     });
 
     const tlsServer = https.createServer({ key: material.key, cert: material.cert }, handleIncomingRequest);
+    tlsServer.on('clientError', handleClientError);
     tlsServer.on('error', (err) => {
       console.warn(`[SafeDrop] HTTPS listener unavailable on ${TLS_PORT}: ${err.message}`);
       console.warn('[SafeDrop] The web portal will not be able to encrypt uploads until HTTPS works.');
