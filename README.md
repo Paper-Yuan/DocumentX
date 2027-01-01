@@ -35,6 +35,8 @@ SafeDrop 是一个局域网文件互传工具，三个端：
 
 **不适合**：跨网络或公网传输（做不到，代码里没有中继服务）；需要强身份认证的场合（配对码只有 6 位数字，见「安全边界」）；把 hub 长期开着暴露在你不控制的网络里。
 
+**当前源码版本 v2.0.0**，桌面端与 Android 端请一起升级。
+
 **发布状态**：v1.3.0 是唯一带安装包的 release，而它说的是 `safedrop-e2e-v1`，与当前 `main`（v2）**不互通**——`git show v1.3.0:computer-design/desktop_hub/crypto_protocol.js` 里就是这个常量。要用当前协议的完整行为，请从源码跑。
 
 ---
@@ -231,12 +233,14 @@ DocumentX/
 
 ## 下载
 
-[Releases](https://github.com/Paper-Yuan/DocumentX/releases/tag/v1.3.0) 上的 v1.3.0 附件：
+v2.0.0 的安装包命名为 `SafeDrop-Setup-2.0.0.exe` 和 `SafeDrop-Android-2.0.0.apk`，本次仅更新源码。
+
+[旧版 v1.3.0 附件](https://github.com/Paper-Yuan/DocumentX/releases/tag/v1.3.0)
 
 | 产物 | 说明 |
 |:---|:---|
-| `SafeDrop-Setup-1.3.0.exe` | Windows 单文件自解压安装包，内置便携 Node 运行时（35,717,632 字节，约 34 MB） |
-| `SafeDrop-Android-1.3.0.apk` | Android 接收端，需允许"安装未知来源应用"（29,861,728 字节，约 28 MB） |
+| `Windows EXE` | Windows 单文件自解压安装包，内置便携 Node 运行时（35,717,632 字节，约 34 MB） |
+| `Android APK` | Android 接收端，需允许"安装未知来源应用"（29,861,728 字节，约 28 MB） |
 
 **已知限制，请逐条当作事实看待**：
 

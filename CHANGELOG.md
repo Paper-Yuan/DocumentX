@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-02
+
+### Changed
+
+- Desktop polling skips overlapping requests and pauses visual updates in hidden tabs. Chat continues polling in the background.
+
 ### 🐛 Fixed — Pairing desync between the two ends
 
 - **The on-screen PIN and QR code now track the hub.** The hub rotates the PIN and one-time

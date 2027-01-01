@@ -163,7 +163,7 @@ node scripts/protocol.js check   # 在内存里重算这两份，并断言浏览
 
 版本号的单一来源是 `apps/desktop/desktop_hub/server.js` 里的 `APP_VERSION`，`scripts/version-check.js` 会比对 11 个文件里的 19 处字符串（Tauri 配置、npm 清单、`Cargo.toml` / `Cargo.lock`、Android `versionName`/`versionCode`、三个 C# 组件与注册表显示版本、CHANGELOG 段落、README 下载物名称）。改版本时要一起动这些地方，否则 CI 直接红——这条规则就是为抓住曾经 `Cargo.toml` 停在 1.2.0、`Cargo.lock` 停在 1.0.1 而写的。
 
-Android `versionCode` 每次发布必须递增（当前 5）。release 构建会读 `apps/android/com/keystore.properties`（gitignore）或 `SAFEDROP_KEYSTORE_*` 环境变量，没配就回退调试签名——调试签名的 APK 不可分发，README 与 `apps/android/README.md` 都这么写着，别改软。
+Android `versionCode` 每次发布必须递增（当前 6）。release 构建会读 `apps/android/com/keystore.properties`（gitignore）或 `SAFEDROP_KEYSTORE_*` 环境变量，没配就回退调试签名——调试签名的 APK 不可分发，README 与 `apps/android/README.md` 都这么写着，别改软。
 
 仓库里目前**没有发布流水线**（`.github/workflows/` 只有 `ci.yml`），安装包与校验值都是手工挂上去的。想把这一步自动化，是个好 PR；在它存在之前，请不要在任何文档里说校验值由构建产出。
 

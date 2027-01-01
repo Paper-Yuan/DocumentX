@@ -740,6 +740,23 @@
     pairRetryFetch: document.getElementById('pairRetryFetch'),
   };
 
+  function startPolling(task, interval, background = false) {
+    let pending = false;
+    async function tick() {
+      if (pending || (document.hidden && !background)) return;
+      pending = true;
+      try {
+        await task();
+      } finally {
+        pending = false;
+      }
+    }
+    setInterval(tick, interval);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) tick();
+    });
+  }
+
   // 1. Initialization
   async function init() {
     initTheme();
@@ -766,13 +783,13 @@
     renderChatConversation();
 
     // Periodic device polling (every 4 seconds)
-    setInterval(fetchDevices, 4000);
+    startPolling(fetchDevices, 4000);
     // Periodic file vault query
-    setInterval(fetchFiles, 6000);
+    startPolling(fetchFiles, 6000);
     // Periodic messages query (every 1.2 seconds for real-time chat)
-    setInterval(fetchMessages, 1200);
+    startPolling(fetchMessages, 1200, true);
     // The "N 秒前更新" readouts tick on their own, so they stay honest between polls.
-    setInterval(updatePollStamps, 1000);
+    startPolling(updatePollStamps, 1000);
     // Periodic system info refresh. The hub rotates the pairing PIN every time a device
     // completes the handshake, so a value fetched once at startup goes stale after the first
     // successful pairing and every later device that reads the on-screen PIN or scans the
@@ -780,7 +797,7 @@
     // the shown PIN, QR payload and portal link in step with what the hub will actually
     // accept. Off the mobile role, where this page is the target rather than the initiator.
     if (!state.isMobile) {
-      setInterval(fetchSystemInfo, 3000);
+      startPolling(fetchSystemInfo, 3000);
     }
 
     // Mobile device heartbeat announcement
@@ -948,7 +965,7 @@
   // 4. Fetch server system info
   async function fetchSystemInfo() {
     try {
-      const res = await fetch(apiUrl('/api/v1/info'));
+      const res = await fetch(apiUrl('/api/v1/info'), { signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       // Redrawing the QR canvas is only needed when the payload it encodes changed;
       // this runs on a timer, so skip the work otherwise.
@@ -1028,7 +1045,7 @@
   // 6. Device topology discovery and smart merging
   async function fetchDevices() {
     try {
-      const res = await fetch(apiUrl('/api/v1/devices'));
+      const res = await fetch(apiUrl('/api/v1/devices'), { signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       const rawDevices = data.devices || [];
 
@@ -2387,7 +2404,7 @@
 
   async function fetchMessages() {
     try {
-      const res = await fetch(apiUrl(`/api/v1/messages/list?since=${state.lastMessageTimestamp}`));
+      const res = await fetch(apiUrl(`/api/v1/messages/list?since=${state.lastMessageTimestamp}`), { signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       const messages = data.messages || [];
       if (messages.length === 0) return;
@@ -2471,7 +2488,7 @@
   // 10. Received files listing and download
   async function fetchFiles() {
     try {
-      const res = await fetch(apiUrl('/api/v1/files/list'));
+      const res = await fetch(apiUrl('/api/v1/files/list'), { signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       state.filesUpdatedAt = Date.now();
       if (data.downloadDir) {
