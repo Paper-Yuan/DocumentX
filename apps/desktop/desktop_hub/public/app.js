@@ -151,6 +151,55 @@
    * sessionStorage, anywhere on disk) would let anyone who opens this profile later finish
    * the handshake as us. A page reload therefore asks for the code again, on purpose.
    */
+  // A new ECDH session is required even for a remembered device. Only the
+  // separate reconnect credential is wrapped; never persist PINs or session keys.
+  async function trustStore(action, endpoint, value) {
+    let db;
+    try {
+      db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('SafeDropTrust', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('peers');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = req.onblocked = () => reject(new Error('Storage unavailable'));
+      });
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('peers', action === 'get' ? 'readonly' : 'readwrite');
+        const peers = tx.objectStore('peers');
+        const req = action === 'put' ? peers.put(value, endpoint) :
+          action === 'clear' ? peers.clear() : peers[action](endpoint);
+        tx.oncomplete = () => resolve(req.result ?? true);
+        tx.onabort = () => reject(tx.error);
+      });
+    } catch (_) { return null; }
+    finally { if (db) db.close(); }
+  }
+
+  async function savePeer(endpoint, key, sid, id) {
+    if (!id) return;
+    try {
+      const expectedId = SafeDropCrypto.toHex(await SafeDropCrypto.clientProof(key, 'trust-id:' + sid));
+      if (id !== expectedId) return;
+      const secret = await SafeDropCrypto.serverProof(key, 'trust-key:' + sid);
+      const wrapper = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapper, secret);
+      await trustStore('put', endpoint, { id, wrapper, iv, cipher, expires: Date.now() + 90 * 86400000 });
+    } catch (_) { /* Private browsers can disable persistent keys. */ }
+  }
+
+  async function loadPeer(endpoint) {
+    const row = await trustStore('get', endpoint);
+    if (!row || !row.id) return null;
+    if (row.expires <= Date.now()) {
+      await trustStore('delete', endpoint);
+      return null;
+    }
+    try {
+      const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: row.iv }, row.wrapper, row.cipher);
+      return { id: row.id, secret: SafeDropCrypto.toHex(new Uint8Array(bytes)) };
+    } catch (_) { return null; }
+  }
+
   const peerSessions = new Map();
 
   /**
@@ -175,7 +224,18 @@
     // Several files queued at the same unpaired device should ask for the code once.
     if (pairing.pending && pairing.pending.key === key) return pairing.pending.promise;
 
-    const promise = openPairSheet(dev);
+    const promise = (async () => {
+      const saved = await loadPeer(key);
+      if (saved) {
+        const result = await runPairingHandshake(dev.ip, dev.port || 8899, saved.secret, saved.id);
+        if (result.ok) {
+          renderDevicesGrid();
+          renderChatPeersList();
+          return result.session;
+        }
+      }
+      return openPairSheet(dev);
+    })();
     pairing.pending = { key, promise };
     promise.finally(() => {
       if (pairing.pending && pairing.pending.promise === promise) pairing.pending = null;
@@ -206,7 +266,7 @@
    * errors. Returns a result object instead of throwing: every failure here has a next
    * action, and the whole point is to name it.
    */
-  async function runPairingHandshake(host, port, pairingSecret) {
+  async function runPairingHandshake(host, port, pairingSecret, trustId) {
     const origin = `http://${host}:${port}`;
     const controller = new AbortController();
     let timedOut = false;
@@ -244,9 +304,10 @@
         method: 'POST',
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: initData.session_id, proof })
+        body: JSON.stringify({ session_id: initData.session_id, proof, remember: !trustId, trust_id: trustId })
       });
       if (!verifyRes.ok) {
+        if (trustId && verifyRes.status === 403) await trustStore("delete", host + ":" + port);
         return {
           ok: false,
           message: '对方不认这个配对码。',
@@ -264,6 +325,7 @@
         };
       }
 
+      if (!trustId) await savePeer(host + ":" + port, sessionKey, initData.session_id, verifyData.trust_id);
       const session = { id: initData.session_id, key: sessionKey };
       peerSessions.set(`${host}:${port}`, session);
       return { ok: true, session };
@@ -817,7 +879,7 @@
       pickFiles: () => dom.filePickerInput && dom.filePickerInput.click(),
       openPairingFor: (deviceId) => {
         const dev = state.devices.find(d => d.id === deviceId);
-        if (dev) openPairSheet(dev);
+        if (dev) ensurePeerSession(dev);
       },
       switchTab,
       hasSessionFor: (deviceId) => {
@@ -829,6 +891,45 @@
 
   // 2. Theme management (Dark / Eye-Care / Light three-state switcher)
   function initTheme() {
+    document.getElementById('forgetDevices')?.addEventListener('click', async () => {
+      if (!confirm('清除所有免验证码记录并断开当前会话？')) return;
+      try {
+        const response = await fetch(apiUrl('/api/v1/trust/clear'), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'forget' })
+        });
+        if (!response.ok) throw new Error();
+        peerSessions.clear();
+        if (!await trustStore('clear')) throw new Error();
+        renderDevicesGrid();
+        renderChatPeersList();
+        showToast('已清除免验证码记录');
+      } catch (_) { showToast('清除未完成，请在本机重试', 'error'); }
+    });
+    const tonePicker = document.getElementById('tonePicker');
+    const tones = {
+      default: null,
+      ocean: ['#1254b0', '#91c6ff'],
+      mint: ['#006655', '#76e2c3'],
+      iris: ['#6239af', '#c5adff'],
+      rose: ['#9b3159', '#ffb3cf'],
+      amber: ['#8c4706', '#ffcd83']
+    };
+    function setTone(value) {
+      const key = Object.hasOwn(tones, value) ? value : 'default';
+      tonePicker.value = key;
+      document.body.dataset.tone = key;
+      const style = document.body.style;
+      for (const prop of ['--tone-deep', '--tone-soft']) style.removeProperty(prop);
+      if (tones[key]) {
+        style.setProperty('--tone-deep', tones[key][0]);
+        style.setProperty('--tone-soft', tones[key][1]);
+      }
+    }
+    setTone(localStorage.getItem('safedrop_tone'));
+    tonePicker.addEventListener('change', () => {
+      setTone(tonePicker.value);
+      localStorage.setItem('safedrop_tone', tonePicker.value);
+    });
     const savedTheme = localStorage.getItem('safedrop_theme') || 'dark-theme';
     applyTheme(savedTheme, true);
 
@@ -900,23 +1001,16 @@
       const metaThemeColor = document.querySelector('meta[name="theme-color"]');
       if (metaThemeColor) {
         if (themeName === 'eyecare-theme') {
-          metaThemeColor.setAttribute('content', '#EDE4D0');
+          metaThemeColor.setAttribute('content', '#EDE7D8');
         } else if (themeName === 'light-theme') {
-          metaThemeColor.setAttribute('content', '#F1F4F9');
+          metaThemeColor.setAttribute('content', '#eaf3ff');
         } else {
-          metaThemeColor.setAttribute('content', '#0F0F12');
+          metaThemeColor.setAttribute('content', '#060709');
         }
       }
     };
 
-    // Use native View Transition API for silky smooth cross-fade animation
-    if (!isInit && typeof document.startViewTransition === 'function') {
-      document.startViewTransition(() => {
-        updateDOM();
-      });
-    } else {
-      updateDOM();
-    }
+    updateDOM();
   }
 
   // 3. Navigation and tab switching (Desktop sidebar + mobile bottom nav)
@@ -985,7 +1079,7 @@
       if (dom.sandboxDirText) dom.sandboxDirText.textContent = data.downloadDir;
       if (dom.settingsDirDisplay) dom.settingsDirDisplay.textContent = data.downloadDir;
       if (dom.customDownloadDirInput && !dom.customDownloadDirInput.value) {
-        dom.customDownloadDirInput.value = data.downloadDir;
+        dom.customDownloadDirInput.value = data.downloadDir || '';
       }
       markActivePreset();
 
@@ -1131,7 +1225,7 @@
     if (peerSessions.has(`${dev.ip}:${dev.port || 8899}`)) return;
     if (dom.pairSheetOverlay && dom.pairSheetOverlay.classList.contains('open')) return;
     pairing.restoredFor = dev.id;
-    openPairSheet(dev);
+    ensurePeerSession(dev);
   }
 
   /** The poller is the refresh button, so report when it last spoke. */
@@ -2805,7 +2899,7 @@
         if (state.info) state.info.downloadDir = data.downloadDir;
         if (dom.settingsDirDisplay) dom.settingsDirDisplay.textContent = data.downloadDir;
         if (dom.sandboxDirText) dom.sandboxDirText.textContent = data.downloadDir;
-        if (dom.customDownloadDirInput) dom.customDownloadDirInput.value = data.downloadDir;
+        if (dom.customDownloadDirInput) dom.customDownloadDirInput.value = data.downloadDir || '';
         markActivePreset(sourceChip);
         showToast('保存位置已更新', 'ready');
         fetchFiles();

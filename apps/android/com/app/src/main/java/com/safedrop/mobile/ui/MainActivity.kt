@@ -1,5 +1,6 @@
 package com.safedrop.mobile.ui
 
+import com.safedrop.mobile.core.crypto.RememberedPeers
 import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
@@ -175,6 +176,7 @@ class MainActivity : AppCompatActivity() {
         hasBatteryOptimizationPrompted = prefs.getBoolean("battery_optimization_prompted", false)
 
         // Initialize target connection host from preferences or LAN gateway
+        connectedPort = prefs.getInt("connected_port", connectedPort)
         val savedHost = prefs.getString("connected_host", null)
         val localIp = NetworkHelper.getLocalWifiIpv4(this)
         connectedHost = when {
@@ -191,6 +193,11 @@ class MainActivity : AppCompatActivity() {
         initServices()
         applyThemeMode(currentThemeMode)
         handleIncomingSharedUris(intent)
+        if (intent.action == Intent.ACTION_MAIN && !savedHost.isNullOrBlank()) {
+            RememberedPeers.load(this, "out:$savedHost:$connectedPort")?.let { saved ->
+                handlePairingResult(savedHost, connectedPort, "", "", "", remembered = saved)
+            }
+        }
     }
 
     private fun initViews() {
@@ -211,6 +218,30 @@ class MainActivity : AppCompatActivity() {
         // 2. Pairing sheet
         binding.btnInputPin.setOnClickListener {
             showPinPairingDialog(connectedHost, connectedPort)
+        }
+
+        binding.btnForgetDevices.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setMessage("清除免验证码记录并断开当前会话？")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    val ok = RememberedPeers.clear(this)
+                    pairingSecrets.clear()
+                    hubClient.clearAllSessions()
+                    mobileTransferServer?.clearTrustedSessions()
+                    isHubConnected = false
+                    binding.tvRadarStatus.text = if (ok) "已清除，请重新配对" else "清除失败，请重试"
+                }.show()
+        }
+        binding.btnTone.setOnClickListener {
+            val names = resources.getStringArray(R.array.tone_names)
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.tone_title)
+                .setSingleChoiceItems(names, prefs.getInt("tone", 0)) { dialog, index ->
+                    prefs.edit().putInt("tone", index).apply()
+                    applyThemeMode(currentThemeMode)
+                    dialog.dismiss()
+                }.show()
         }
 
         // 3. Three-state theme switcher in Settings page
@@ -751,8 +782,28 @@ class MainActivity : AppCompatActivity() {
     private fun applyChrome(p: Palette) {
         val b = binding
 
-        b.mainCoordinatorLayout.setBackgroundColor(p.page)
-        b.mainAppBarLayout.setBackgroundColor(p.surface)
+        val names = resources.getStringArray(R.array.tone_names)
+        val tone = prefs.getInt("tone", 0).coerceIn(names.indices)
+        val dark = currentThemeMode == Palette.DARK
+        val colors = resources.obtainTypedArray(if (dark) R.array.tone_soft else R.array.tone_deep)
+        val accent = if (tone == 0) p.ink else colors.getColor(tone, p.ink)
+        colors.recycle()
+        b.btnTone.text = getString(R.string.tone_label, names[tone])
+        b.btnTone.setTextColor(accent)
+        b.btnForgetDevices.setTextColor(p.ink)
+        b.btnTone.strokeColor = p.states(accent)
+        val glass = currentThemeMode != Palette.EYECARE
+        val panel = if (glass) androidx.core.graphics.ColorUtils.setAlphaComponent(p.surface, 188) else p.surface
+        if (glass) {
+            val haze = if (currentThemeMode == Palette.LIGHT) R.color.glass_haze_light else R.color.glass_haze_dark
+            b.mainCoordinatorLayout.background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TR_BL,
+                intArrayOf(if (tone == 0) getColor(haze) else androidx.core.graphics.ColorUtils.blendARGB(p.page, accent, 0.34f), p.page, p.page, getColor(haze))
+            )
+        } else {
+            b.mainCoordinatorLayout.setBackgroundColor(p.page)
+        }
+        b.mainAppBarLayout.setBackgroundColor(panel)
         b.topAppBar.setTitleTextColor(p.ink)
         b.topAppBar.setSubtitleTextColor(p.inkFaint)
 
@@ -762,7 +813,8 @@ class MainActivity : AppCompatActivity() {
             b.cardActivePeerInfo
         )
         for (card in cards) {
-            card.setCardBackgroundColor(p.surface)
+            card.setCardBackgroundColor(panel)
+            card.radius = (if (glass) 20f else 12f) * resources.displayMetrics.density
             card.strokeColor = p.hairline
             card.cardElevation = 0f
         }
@@ -785,7 +837,7 @@ class MainActivity : AppCompatActivity() {
         for (btn in listOf(b.btnShowMyQr, b.btnScanQr, b.btnInputPin)) {
             btn.backgroundTintList = p.states(p.raised)
             btn.setTextColor(p.ink)
-            btn.iconTint = p.states(p.ink)
+            btn.iconTint = p.states(accent)
         }
         b.btnClearCompletedTasks.setTextColor(p.inkMuted)
         b.btnRefreshVault.setTextColor(p.inkMuted)
@@ -834,10 +886,10 @@ class MainActivity : AppCompatActivity() {
 
         applyThemeOptionStyles(currentThemeMode)
 
-        b.bottomNavigation.setBackgroundColor(p.surface)
+        b.bottomNavigation.setBackgroundColor(panel)
         b.bottomNavigation.itemActiveIndicatorColor = p.states(p.raised)
         b.bottomNavigation.isItemActiveIndicatorEnabled = true
-        val navColors = getNavColorStateList(p.ink, p.inkFaint)
+        val navColors = getNavColorStateList(accent, p.inkFaint)
         b.bottomNavigation.itemTextColor = navColors
         b.bottomNavigation.itemIconTintList = navColors
     }
@@ -1095,17 +1147,23 @@ class MainActivity : AppCompatActivity() {
     /**
      * Show the pairing sheet.
      *
-     * The pairing code is the shared secret for this session. It is deliberately **not** written
-     * to SharedPreferences, and neither is the session key derived from it: after a restart the
-     * user reads a fresh code off the other screen, which is what the out-of-band exchange is for.
-     * [pairingSecrets] lives in memory only, for the same reason.
+     * Try a fresh authenticated session before prompting for a new PIN.
      */
     private fun showPinPairingDialog(
         defaultHost: String,
         defaultPort: Int,
         onPaired: (() -> Unit)? = null
     ) {
-        openPairingDialog(defaultHost, defaultPort, initialError = null, onPaired = onPaired)
+        val saved = RememberedPeers.load(this, "out:$defaultHost:$defaultPort")
+        if (saved == null) {
+            openPairingDialog(defaultHost, defaultPort, initialError = null, onPaired = onPaired)
+            return
+        }
+        handlePairingResult(defaultHost, defaultPort, "", "", "", onPaired, saved) { ok ->
+            if (!ok && !isFinishing && !isDestroyed) {
+                openPairingDialog(defaultHost, defaultPort, initialError = null, onPaired = onPaired)
+            }
+        }
     }
 
     private fun openPairingDialog(
@@ -1376,12 +1434,8 @@ class MainActivity : AppCompatActivity() {
      * @return true when the peer proved the same session key.
      */
     private suspend fun pairWithTargetDirectly(host: String, port: Int): Boolean {
-        // In-memory only. There is no persisted fallback on purpose: the pairing code is the
-        // secret, and a code kept across boots would let anything with the device skip the
-        // out-of-band step entirely.
-        val secret = pairingSecrets["$host:$port"]
-            ?: pairingSecrets[connectedHost.let { "$it:$connectedPort" }]
-            ?: return false
+        val saved = RememberedPeers.load(this, "out:$host:$port")
+        val secret = saved?.secret ?: pairingSecrets["$host:$port"] ?: return false
 
         val pingOk = hubClient.ping(host, port)
         if (!pingOk) return false
@@ -1406,10 +1460,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val proofHex = cryptoEngine.bytesToHex(cryptoEngine.clientProof(sessionKey, sessionId))
-        val verifyResp = hubClient.verifyHandshake(host, port, sessionId, proofHex) ?: return false
+        val verifyResp = hubClient.verifyHandshake(host, port, sessionId, proofHex, saved?.id) ?: return false
         val serverProofHex = verifyResp.get("server_proof")?.asString ?: return false
         if (!cryptoEngine.verifyServerProof(sessionKey, sessionId, serverProofHex)) return false
 
+        if (saved == null) RememberedPeers.save(this, cryptoEngine, sessionKey, sessionId,
+            "out:$host:$port", verifyResp.get("trust_id")?.asString)
         hubClient.setSession(host, port, sessionId, sessionKey)
         Log.i(TAG, "Direct encrypted session established with $host:$port")
         return true
@@ -1428,6 +1484,7 @@ class MainActivity : AppCompatActivity() {
         token: String,
         pin: String,
         onPaired: (() -> Unit)? = null,
+        remembered: RememberedPeers.Entry? = null,
         onResult: ((Boolean) -> Unit)? = null
     ) {
         connectedHost = ip
@@ -1447,7 +1504,7 @@ class MainActivity : AppCompatActivity() {
             val pingOk = hubClient.ping(ip, port)
             if (!pingOk) {
                 fail(getString(R.string.pairing_peer_unreachable))
-                Toast.makeText(this@MainActivity, R.string.pairing_peer_unreachable, Toast.LENGTH_LONG).show()
+                if (remembered == null) Toast.makeText(this@MainActivity, R.string.pairing_peer_unreachable, Toast.LENGTH_LONG).show()
                 return@launch
             }
 
@@ -1472,6 +1529,7 @@ class MainActivity : AppCompatActivity() {
             // 3. Derive the session key locally. The pairing secret (code or QR token) stays on
             //    this device: it is used as HKDF input and proven via HMAC, never transmitted.
             val pairingSecret = when {
+                remembered != null -> remembered.secret
                 pin.isNotEmpty() -> pin
                 token.isNotEmpty() -> token
                 else -> {
@@ -1495,17 +1553,19 @@ class MainActivity : AppCompatActivity() {
             }
 
             val clientProofHex = cryptoEngine.bytesToHex(cryptoEngine.clientProof(sessionKey, sessionId))
-            val verifyResp = hubClient.verifyHandshake(ip, port, sessionId, clientProofHex)
+            val verifyResp = hubClient.verifyHandshake(ip, port, sessionId, clientProofHex, remembered?.id)
             val serverProofHex = verifyResp?.get("server_proof")?.asString
 
             if (verifyResp != null && !serverProofHex.isNullOrEmpty() &&
                 cryptoEngine.verifyServerProof(sessionKey, sessionId, serverProofHex)) {
                 // Both sides proved the same key: the session is mutually authenticated.
                 hubClient.setSession(ip, port, sessionId, sessionKey)
-                // Remember the secret for the lifetime of this process only, so a later
-                // phone-to-phone transfer to this peer does not ask for it again. It is NOT put in
-                // SharedPreferences: a stored pairing code is a stored key.
-                pairingSecrets["$ip:$port"] = pairingSecret
+                if (remembered == null) {
+                    val id = RememberedPeers.save(this@MainActivity, cryptoEngine, sessionKey, sessionId,
+                        "out:$ip:$port", verifyResp.get("trust_id")?.asString)
+                    if (id == null) pairingSecrets["$ip:$port"] = pairingSecret
+                }
+                prefs.edit().putInt("connected_port", port).apply()
                 isHubConnected = true
                 binding.tvRadarStatus.text = getString(R.string.pairing_success, ip)
 

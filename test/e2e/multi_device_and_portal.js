@@ -71,8 +71,8 @@ setTimeout(async () => {
     const portalHtml = await portalRes.text();
     assert(portalRes.status === 200, '/portal returns HTTP 200');
     assert(portalHtml.includes('SafeDrop 极速快传'), 'portal.html contains SafeDrop header');
-    assert(portalHtml.includes('投送文件到对方端'), 'portal.html contains upload section');
-    assert(portalHtml.includes('浏览并接收对方文件'), 'portal.html contains download section');
+    assert(portalHtml.includes('data-tab="uploadTab"') && portalHtml.includes('发送文件'), 'portal.html contains upload section');
+    assert(portalHtml.includes('data-tab="downloadTab"') && portalHtml.includes('接收文件'), 'portal.html contains download section');
     assert(portalHtml.includes('id="uploadDropZone"'), 'portal.html contains upload dropzone');
     assert(portalHtml.includes('id="pinModalOverlay"'), 'portal.html contains PIN modal');
 

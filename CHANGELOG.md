@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2027-01-02
+
+### Added
+
+- Black and white-blue static glass themes for the desktop, web portal and mobile interfaces, with a separate accent-tone picker (ocean, mint, iris, rose, amber) that remembers the choice.
+- Flutter + Rust mobile client in `apps/mobile`: Rust performs local UDP discovery, Flutter renders the interface and opens the hub portal.
+- Remembered devices: after a successful code pairing both sides keep a credential derived from the session key for 90 days (at most 32 per side), so reconnecting skips the code. Resuming still performs a fresh X25519 handshake and proof; `POST /api/v1/trust/clear` on the hub forgets every record and the old credential stops working.
 - Updated discovery and file selection layouts and added mobile chat navigation.
-- Changed project licensing to custom MIT-NC for subsequent versions.
+
+### Changed
+
+- Adopted MIT + No Capture License (MITNC-1.1) for subsequent versions.
 
 ## [2.0.0] - 2027-01-02
 

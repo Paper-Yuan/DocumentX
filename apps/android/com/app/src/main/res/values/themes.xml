@@ -45,6 +45,7 @@
 
     <!-- Base application theme: dark instrument panel -->
     <style name="Theme.SafeDrop" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
         <item name="colorPrimary">@color/ink</item>
         <item name="colorOnPrimary">@color/ink_inverse</item>
         <item name="colorPrimaryContainer">@color/surface_elevated_dark</item>
@@ -74,6 +75,7 @@
 
     <!-- Eye-care: warm paper, ink unchanged from the other modes -->
     <style name="Theme.SafeDrop.EyeCare" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
         <item name="colorPrimary">@color/ink_on_paper</item>
         <item name="colorOnPrimary">@color/ink_inverse_on_paper</item>
         <item name="colorPrimaryContainer">@color/eyecare_surface_variant</item>
@@ -102,6 +104,7 @@
 
     <!-- Light: white sheets on a grey page -->
     <style name="Theme.SafeDrop.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
         <item name="colorPrimary">@color/ink_on_paper</item>
         <item name="colorOnPrimary">@color/ink_inverse_on_paper</item>
         <item name="colorPrimaryContainer">@color/surface_variant_light</item>

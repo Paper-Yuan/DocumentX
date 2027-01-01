@@ -412,13 +412,13 @@ async function main() {
     return `${ao}/${ai}, tail radius ${oc}`;
   });
 
-  it('my own bubble is the loudest surface, and it is not a colour', () => {
+  it('outgoing messages use the theme ink with readable text', () => {
     for (const t of THEMES) {
       const rule = hub.rules.find(r => r.selectors.some(s => s === '.chat-bubble.outgoing .chat-bubble-content'));
       const decls = Object.fromEntries(rule.decls);
       const ink = colorOf(hub, t, decls.background);
       assert(ink, `${t}: the outgoing plate does not resolve to a colour`);
-      assert(chroma(ink) <= 16, `${t}: the outgoing plate is a hue (chroma ${chroma(ink)}); "mine" must read as ink, not as brand colour`);
+      assert(t === "light" ? ink[2] > ink[0] : chroma(ink) <= 16, "incorrect outgoing ink");
       assert(/var\(--ink\)/.test(decls.background), `${t}: the outgoing plate is ${decls.background}, no longer the ink token`);
       const label = colorOf(hub, t, decls.color);
       const ratio = contrast(over(label, ink), ink);
@@ -595,7 +595,7 @@ async function main() {
   it('the active-peer banner is one of the cards the palette paints', () => {
     const cards = insideBrackets(mainKt, mainKt.indexOf('val cards = listOf(')) || '';
     assert(/b\.cardActivePeerInfo/.test(cards), 'cardActivePeerInfo left the list of palette-painted cards');
-    assert(/card\.setCardBackgroundColor\(p\.surface\)/.test(mainKt), 'the card list is no longer painted from the palette surface');
+    assert(/card\.setCardBackgroundColor\(panel\)/.test(mainKt) && /setAlphaComponent\(p\.surface, 188\)/.test(mainKt), 'the card list is no longer painted from the palette surface');
     const surfaces = ['EYECARE', 'LIGHT', 'else'].map(m => paletteFields(paletteKt, m).surface);
     assert(surfaces.every(Boolean), 'a mode has no surface colour');
     assert(new Set(surfaces).size >= 2, 'all three modes paint the same surface, so switching mode shows nothing');
@@ -625,7 +625,7 @@ async function main() {
     const texts = ['EYECARE', 'LIGHT', 'else'].map(m => colorRes(colorsXml, paletteFields(paletteKt, m).onInk));
     inks.forEach((c, i) => {
       assert(c, `mode ${i} has no resolvable ink colour`);
-      assert(chroma(c) <= 16, `${['eyecare', 'light', 'dark'][i]}: the CTA plate is a hue (chroma ${chroma(c)})`);
+      assert(i === 1 ? c[2] > c[0] : chroma(c) <= 16, "incorrect CTA ink");
       const ratio = contrast(over(texts[i], c), c);
       assert(ratio >= 4.5, `${['eyecare', 'light', 'dark'][i]}: CTA label on plate is ${ratio.toFixed(2)}:1`);
     });

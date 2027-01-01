@@ -45,7 +45,7 @@
     <string name="pairing_action_cancel">取消</string>
     <string name="pairing_action_retry">重新输入</string>
     <string name="pairing_success">已连接 %1$s</string>
-    <string name="pairing_not_remembered">本次会话不会被记住：对方换新配对码后，需要重新输入。</string>
+    <string name="pairing_not_remembered">配对后记住设备 90 天，不保存配对码。可在设置中清除。</string>
     <string name="pairing_advanced_hide">收起</string>
     <string name="pairing_connecting">正在连接 %1$s…</string>
     <string name="pairing_handshake_failed">对方没有接受这次握手，请再输入一次配对码</string>
@@ -148,9 +148,9 @@
 
     <!-- Settings -->
     <string name="settings_theme_title">外观</string>
-    <string name="settings_theme_dark">深色</string>
+    <string name="settings_theme_dark">黑色</string>
     <string name="settings_theme_eyecare">护眼</string>
-    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_light">白蓝</string>
     <!-- Screen-reader suffix for the selected swatch; the visible marker is its ink border -->
     <string name="settings_theme_selected_description">%1$s（当前）</string>
     <string name="settings_network_title">网络与本机</string>
@@ -191,4 +191,10 @@
     <string name="transfer_in">%1$s 发来 %2$s</string>
     <string name="transfer_out">发给 %1$s</string>
     <string name="transfer_saved_to">已保存到 %1$s</string>
+    <string name="tone_title">主题色调</string>
+    <string name="tone_label">主题色调 · %1$s</string>
+    <string-array name="tone_names">
+        <item>默认</item><item>海蓝</item><item>薄荷</item>
+        <item>鸢紫</item><item>玫瑰</item><item>琥珀</item>
+    </string-array>
 </resources>

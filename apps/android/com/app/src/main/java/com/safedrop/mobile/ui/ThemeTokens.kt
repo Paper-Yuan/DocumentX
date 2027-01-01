@@ -67,7 +67,7 @@ data class Palette(
                     surface = c(R.color.surface_light),
                     raised = c(R.color.surface_variant_light),
                     hairline = c(R.color.border_light),
-                    ink = c(R.color.ink_on_paper),
+                    ink = c(R.color.glass_ink_blue),
                     inkMuted = c(R.color.text_secondary_light),
                     inkFaint = c(R.color.text_muted_light),
                     onInk = c(R.color.ink_inverse_on_paper),

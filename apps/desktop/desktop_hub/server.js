@@ -25,11 +25,37 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT) : 8899;
 const UDP_PORT = 8890;
 // Single source of truth for the reported version, kept in step with tauri-app/package.json
 // and the Android versionName so the three platforms cannot drift apart.
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CONFIG_FILE = process.env.SAFEDROP_CONFIG
   ? path.resolve(process.env.SAFEDROP_CONFIG)
   : path.join(__dirname, 'config.json');
+// Trust records are independent of the transfer vault and the rotating pairing PIN.
+const trustFile = process.env.SAFEDROP_TRUST_FILE ||
+  path.join(os.homedir(), '.safedrop', 'trusted-devices.json');
+const trustLifetime = 90 * 24 * 60 * 60 * 1000;
+const trustHex = /^[a-f0-9]{64}$/;
+function loadTrust() {
+  try {
+    const rows = JSON.parse(fs.readFileSync(trustFile, 'utf8'));
+    return rows.filter(r => trustHex.test(r.id) && trustHex.test(r.secret) &&
+      Number.isFinite(r.expires) && r.expires > Date.now()).slice(-32);
+  } catch (_) { return []; }
+}
+
+function saveTrust(rows) {
+  try {
+    fs.mkdirSync(path.dirname(trustFile), { recursive: true, mode: 0o700 });
+    const tmp = trustFile + '.' + crypto.randomUUID();
+    fs.writeFileSync(tmp, JSON.stringify(rows.slice(-32)), { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, trustFile);
+    return true;
+  } catch (_) {
+    console.warn('[SafeDrop] Could not update remembered devices');
+    return false;
+  }
+}
+
 const TEMP_DIR = path.join(__dirname, 'temp_transfers');
 const PROGRESS_FILE = path.join(TEMP_DIR, 'progress.json');
 
@@ -1123,8 +1149,11 @@ function handleApi(pathname, req, res, urlObj) {
       }
 
       const now = Date.now();
-      const candidates = [currentPin, currentOneTimeToken];
-      for (const retired of retiredCredentials) {
+      if (session.verified) return jsonResponse(res, 409, { error: 'Session already verified' });
+      const resume = body.trust_id != null;
+      const record = resume && loadTrust().find(r => r.id === body.trust_id);
+      const candidates = resume ? [record?.secret] : [currentPin, currentOneTimeToken];
+      for (const retired of (resume ? [] : retiredCredentials)) {
         if (now - retired.at >= PAIRING_GRACE_MS) continue;
         candidates.push(retired.pin, retired.token);
       }
@@ -1154,6 +1183,21 @@ function handleApi(pathname, req, res, urlObj) {
       session.lastSeen = now;
       clearPairingFailures(clientIp);
 
+      // Resuming still proves possession against a fresh key exchange.
+      const response = {
+        code: 0, status: 'verified', session_id: sessionId,
+        server_proof: cryptoProtocol.serverProof(matchedKey, sessionId).toString('hex'),
+        message: 'Encrypted session established'
+      };
+      if (resume) return jsonResponse(res, 200, response);
+      if (body.remember === true) {
+        const id = cryptoProtocol.clientProof(matchedKey, 'trust-id:' + sessionId).toString('hex');
+        const secret = cryptoProtocol.serverProof(matchedKey, 'trust-key:' + sessionId).toString('hex');
+        if (saveTrust([...loadTrust(), { id, secret, expires: now + trustLifetime }])) {
+          response.trust_id = id;
+        }
+      }
+
       // Retire the credentials that just got used, then rotate. Retired values are what is
       // still displayed on screen and in already-rendered QR codes, so they keep working for
       // the grace window instead of failing the next device to pair.
@@ -1164,13 +1208,21 @@ function handleApi(pathname, req, res, urlObj) {
       currentPin = newPairingPin();
       currentOneTimeToken = newPairingToken();
 
-      jsonResponse(res, 200, {
-        code: 0,
-        status: 'verified',
-        session_id: sessionId,
-        server_proof: cryptoProtocol.serverProof(matchedKey, sessionId).toString('hex'),
-        message: 'Encrypted session established'
-      });
+      jsonResponse(res, 200, response);
+    });
+    return;
+  }
+
+  if (pathname === '/api/v1/trust/clear' && req.method === 'POST') {
+    if (!isTrustedLocal(clientIp) || req.headers['content-type'] !== 'application/json' ||
+        (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+      return jsonResponse(res, 403, { error: 'Local action only' });
+    }
+    readJsonBody(req, (err, body) => {
+      if (err || body?.confirm !== 'forget') return jsonResponse(res, 400, { error: 'Confirmation required' });
+      if (!saveTrust([])) return jsonResponse(res, 500, { error: 'Unable to clear trust' });
+      e2eSessions.clear();
+      return jsonResponse(res, 200, { code: 0 });
     });
     return;
   }
@@ -1773,6 +1825,7 @@ function initUdpDiscovery() {
         id: hostDevice.id,
         name: hostDevice.name,
         device_type: 'pc',
+        tlsPort: TLS_ENABLED ? TLS_PORT : null,
         os: 'windows',
         ip: LOCAL_IP,
         port: PORT,

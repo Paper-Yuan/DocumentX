@@ -3,19 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#101215">
+  <meta name="theme-color" content="#060709">
   <title>SafeDrop 极速快传 - 局域网收发门户</title>
   <style>
-    /* =========================================================
-       SafeDrop portal - "本地仪表台"
-       Ink-first: neutral surfaces carry structure, colour is reserved for state.
-       No brand gradient, no glow, no frosted panels, no network fonts - this page is
-       served from a phone over a LAN, where a webfont would simply never arrive.
-       Radii 4/8/12. Shadows on floating layers only.
-       ========================================================= */
+    /* Static glass themes and local system fonts. */
     :root {
-      --font-family: system-ui, "Segoe UI Variable Text", "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-      --font-data: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  --tone-deep: currentColor;
+  --tone-soft: currentColor;
+  --tone: currentColor;
+  --ink-hover: currentColor;
+      --font-family: "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+      --font-data: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, "Liberation Mono", monospace;
       --radius-xs: 4px;
       --radius-sm: 8px;
       --radius-md: 12px;
@@ -31,7 +29,12 @@
     }
 
     body.dark-theme {
-      --bg-base: #101215;
+  --pane: rgba(16, 19, 25, .68);
+  --edge: rgba(255,255,255,.15);
+  --shine: rgba(255,255,255,.09);
+  --haze: #3b4558;
+
+      --bg-base: #060709;
       --bg-surface: #16191D;
       --bg-card: #1D2126;
       --bg-card-hover: #23282E;
@@ -63,6 +66,10 @@
 
     /* Warm paper identity, same ink + semantic system as the other two themes. */
     body.eyecare-theme {
+  --haze: transparent;
+  --edge: transparent;
+  --shine: transparent;
+  --pane: transparent;
       --bg-base: #EDE7D8;
       --bg-surface: #F4EFE2;
       --bg-card: #FBF7EC;
@@ -93,20 +100,25 @@
     }
 
     body.light-theme {
-      --bg-base: #F5F6F7;
+  --pane: rgba(255,255,255,.65);
+  --edge: rgba(118,158,218,.38);
+  --shine: white;
+  --haze: #96c4ff;
+
+      --bg-base: #eaf3ff;
       --bg-surface: #FFFFFF;
       --bg-card: #FFFFFF;
-      --bg-card-hover: #F5F6F7;
+      --bg-card-hover: #eaf3ff;
       --border-color: rgba(20, 22, 25, 0.12);
       --border-strong: rgba(20, 22, 25, 0.16);
       --border-active: rgba(20, 22, 25, 0.24);
-      --text-primary: #16181B;
-      --text-secondary: #4A5158;
-      --text-muted: #6C747C;
-      --accent: #16181B;
+      --text-primary: #10284c;
+      --text-secondary: #334f73;
+      --text-muted: #466082;
+      --accent: #134da8;
       --accent-text: #FFFFFF;
-      --accent-hover: #000000;
-      --focus-ring: #16181B;
+      --accent-hover: #0d3980;
+      --focus-ring: #134da8;
       --success: #1F6E44;
       --progress: #2C6FB3;
       --warning: #8A5A12;
@@ -1006,7 +1018,92 @@
         transition-duration: 0.001ms !important;
       }
     }
-  </style>
+
+/* Static glass. Keep dialogs opaque and their fixed positioning intact. */
+body:is(.dark-theme, .light-theme) {
+  isolation: isolate;
+}
+
+body.dark-theme::before, body.light-theme::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 85% 12%, var(--haze), transparent 49%),
+              radial-gradient(ellipse at 8% 92%, var(--haze), transparent 42%);
+}
+body:is(.dark-theme, .light-theme) :is(.portal-header, .host-banner-card, .upload-card, .task-queue-card, .files-card) {
+  background-color: var(--pane);
+  border-color: var(--edge);
+  box-shadow: inset 0 1px var(--shine);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  backdrop-filter: blur(20px) saturate(125%);
+}
+body:is(.dark-theme, .light-theme),
+body:is(.dark-theme, .light-theme) *,
+body:is(.dark-theme, .light-theme) *::before,
+body:is(.dark-theme, .light-theme) *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+    .portal-container { max-width: 820px; gap: 20px; }
+    .host-banner-card, .upload-card, .files-card, .task-queue-card { border-radius: 20px; }
+    .portal-tab-btn { min-height: 46px; font-size: 15px; }
+    .upload-card { padding: clamp(30px, 7vw, 72px) 18px; }
+    .upload-title { font-size: 20px; }
+    .upload-desc { font-size: 14px; line-height: 1.7; }
+    .btn-select-file { min-height: 46px; min-width: 168px; border-radius: 14px; }
+    @media (max-width: 600px) {
+      .portal-container { padding: 16px; gap: 14px; }
+      .btn-select-file { width: 100%; }
+    }
+
+/* Optional tint; contrast follows the active surface. */
+body[data-tone]:not([data-tone="default"]) {
+  --tone: var(--tone-deep);
+  --ink: var(--tone);
+  --accent: var(--tone);
+  --focus-ring: var(--tone);
+  --ink-hover: color-mix(in srgb, var(--tone), black 18%);
+  --accent-hover: var(--ink-hover);
+  --haze: color-mix(in srgb, var(--tone-soft), white 26%);
+  --ink-quiet: color-mix(in srgb, var(--tone) 10%, transparent);
+}
+body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
+  --tone: var(--tone-soft);
+  --ink-hover: color-mix(in srgb, var(--tone), white 30%);
+  --haze: color-mix(in srgb, var(--tone), black 67%);
+}
+.tone-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  color: var(--accent);
+}
+.tone-control svg { width: 18px; height: 18px; position: absolute; left: 8px; pointer-events: none; }
+.tone-control select {
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: transparent;
+  color: inherit;
+  height: 100%;
+  padding: 0 6px 0 30px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tone-control option { background: var(--bg-surface); color: var(--accent); }
+.tone-control:focus-within { outline: 2px solid var(--focus-ring); border-radius: 11px; }
+@media (max-width: 680px) {
+  .tone-control { width: 34px; flex: none; }
+  .tone-control select { width: 34px; padding: 0; opacity: 0; }
+  .header-right, .header-actions { gap: 3px; }
+}
+</style>
 </head>
 <body class="dark-theme">
 
@@ -1025,7 +1122,21 @@
     </div>
 
     <div class="header-actions">
-      <button class="theme-btn" id="themeBtn" title="切换深色/护眼/浅色" aria-label="切换显示模式">
+      <label class="tone-control" title="主题色调">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.7 1-3.2-1.1-1.7.2-3.1 2-3.1h2C24 14.7 21 3 12 3Z"/>
+          <circle cx="7.5" cy="11" r=".8"/><circle cx="11" cy="7.5" r=".8"/><circle cx="16" cy="9" r=".8"/>
+        </svg>
+        <select id="tonePicker" aria-label="主题色调">
+          <option value="default">默认</option>
+          <option value="ocean">海蓝</option>
+          <option value="mint">薄荷</option>
+          <option value="iris">鸢紫</option>
+          <option value="rose">玫瑰</option>
+          <option value="amber">琥珀</option>
+        </select>
+      </label>
+      <button class="theme-btn" id="themeBtn" title="切换黑色/护眼/白蓝" aria-label="切换显示模式">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="12" cy="12" r="9"></circle>
           <path d="M12 3v18" ></path>
@@ -1061,6 +1172,8 @@
       </div>
     </div>
 
+    <button hidden id="forgetPortal" class="btn-refresh" type="button">忘记设备</button>
+
     <!-- Navigation Tabs -->
     <div class="portal-tabs" role="tablist">
       <button class="portal-tab-btn active" data-tab="uploadTab" role="tab">
@@ -1069,7 +1182,7 @@
           <polyline points="17 8 12 3 7 8"></polyline>
           <line x1="12" y1="3" x2="12" y2="15"></line>
         </svg>
-        <span>投送文件到对方端</span>
+        <span>发送文件</span>
       </button>
 
       <button class="portal-tab-btn" data-tab="downloadTab" role="tab">
@@ -1078,14 +1191,14 @@
           <polyline points="7 10 12 15 17 10"></polyline>
           <line x1="12" y1="15" x2="12" y2="3"></line>
         </svg>
-        <span>浏览并接收对方文件</span>
+        <span>接收文件</span>
       </button>
     </div>
 
     <!-- Tab 1: Upload -->
     <section class="portal-section active" id="uploadTab">
       <input type="file" id="portalFileInput" multiple style="display: none;">
-      
+
       <div class="upload-card" id="uploadDropZone">
         <div class="upload-icon-circle">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -1094,10 +1207,10 @@
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
         </div>
-        <h3 class="upload-title">选择文件，或把文件放到这里</h3>
-        <p class="upload-desc">走局域网直连，图片、视频、文档都可以，一次可以选多个。不用装应用，也不用上传到任何服务器。</p>
+        <h3 class="upload-title">拖放文件或点选上传</h3>
+        <p class="upload-desc">通过局域网直接发送到已配对设备，支持多选。</p>
         <button class="btn-select-file" id="btnChooseFiles">
-          <span>选取文件开始投送</span>
+          <span>选择文件</span>
         </button>
       </div>
 
@@ -1139,7 +1252,7 @@
       </div>
       <h3 id="pairDialogTitle">输入配对码</h3>
       <p>对方屏幕上显示的那 6 位数字，就是配对码。输完最后一位会自动验证。</p>
-      
+
       <div class="pin-inputs-row" id="pinInputsRow">
         <input type="tel" inputmode="numeric" maxlength="1" class="pin-digit-input" data-index="0" aria-label="配对码第 1 位">
         <input type="tel" inputmode="numeric" maxlength="1" class="pin-digit-input" data-index="1" aria-label="配对码第 2 位">
@@ -1157,7 +1270,7 @@
 
       <button class="pin-rerequest" id="btnRerequestCode" type="button">对方换了一组？清空重填</button>
 
-      <p class="pin-modal-footnote">配对码只在这次连接里用：不写进存储、关掉页面就没了。这样这台手机被别人拿到时，也还原不出你们的会话。</p>
+      <p class="pin-modal-footnote">在此浏览器记住设备 90 天，不保存配对码。公用设备请在使用后点「忘记设备」。</p>
     </div>
   </div>
 
@@ -1362,6 +1475,31 @@
 
       // 1. Init
       async function init() {
+        const tonePicker = document.getElementById('tonePicker');
+        const tones = {
+          default: null,
+          ocean: ['#1254b0', '#91c6ff'],
+          mint: ['#006655', '#76e2c3'],
+          iris: ['#6239af', '#c5adff'],
+          rose: ['#9b3159', '#ffb3cf'],
+          amber: ['#8c4706', '#ffcd83']
+        };
+        function setTone(value) {
+          const key = Object.hasOwn(tones, value) ? value : 'default';
+          tonePicker.value = key;
+          document.body.dataset.tone = key;
+          const style = document.body.style;
+          for (const prop of ['--tone-deep', '--tone-soft']) style.removeProperty(prop);
+          if (tones[key]) {
+            style.setProperty('--tone-deep', tones[key][0]);
+            style.setProperty('--tone-soft', tones[key][1]);
+          }
+        }
+        setTone(localStorage.getItem('safedrop_tone'));
+        tonePicker.addEventListener('change', () => {
+          setTone(tonePicker.value);
+          localStorage.setItem('safedrop_tone', tonePicker.value);
+        });
         applyTheme(state.theme);
         initTabs();
         initThemeToggle();
@@ -1370,16 +1508,16 @@
 
         await fetchHostInfo();
 
-        if (pinParam || tokenParam) {
-          // The link already carries the code, so try it straight away. On failure the sheet
-          // stays open with the reason next to the cells.
-          await verifyPin(pinParam, tokenParam);
-        } else {
-          // No silent restore: the pairing code is the shared secret, and storing it (in
-          // sessionStorage or anywhere else on the device) would let anyone holding this
-          // phone finish a handshake as us. Every visit asks again, on purpose.
-          showPinModal();
+        const saved = await loadPeer('portal');
+        const connected = saved && await verifyPin('', saved.secret, saved.id);
+        if (!connected) {
+          if (pinParam || tokenParam) await verifyPin(pinParam, tokenParam);
+          else showPinModal();
         }
+        document.getElementById('forgetPortal').addEventListener('click', async () => {
+          if (!await trustStore('delete', 'portal')) return showToast('清除失败，请清除此站点数据');
+          location.replace(location.pathname);
+        });
 
         fetchFiles();
         setInterval(fetchFiles, 6000);
@@ -1405,8 +1543,56 @@
         }
       }
 
-      // 3. Verify the pairing code by proving knowledge of it over an ECDH session
-      async function verifyPin(pin, token = '') {
+      // A new ECDH session is required even for a remembered device. Only the
+      // separate reconnect credential is wrapped; never persist PINs or session keys.
+      async function trustStore(action, endpoint, value) {
+        let db;
+        try {
+          db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open('SafeDropTrust', 1);
+            req.onupgradeneeded = () => req.result.createObjectStore('peers');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = req.onblocked = () => reject(new Error('Storage unavailable'));
+          });
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction('peers', action === 'get' ? 'readonly' : 'readwrite');
+            const peers = tx.objectStore('peers');
+            const req = action === 'put' ? peers.put(value, endpoint) :
+              action === 'clear' ? peers.clear() : peers[action](endpoint);
+            tx.oncomplete = () => resolve(req.result ?? true);
+            tx.onabort = () => reject(tx.error);
+          });
+        } catch (_) { return null; }
+        finally { if (db) db.close(); }
+      }
+
+      async function savePeer(endpoint, key, sid, id) {
+        if (!id) return;
+        try {
+          const expectedId = SafeDropCrypto.toHex(await SafeDropCrypto.clientProof(key, 'trust-id:' + sid));
+          if (id !== expectedId) return;
+          const secret = await SafeDropCrypto.serverProof(key, 'trust-key:' + sid);
+          const wrapper = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapper, secret);
+          await trustStore('put', endpoint, { id, wrapper, iv, cipher, expires: Date.now() + 90 * 86400000 });
+        } catch (_) { /* Private browsers can disable persistent keys. */ }
+      }
+
+      async function loadPeer(endpoint) {
+        const row = await trustStore('get', endpoint);
+        if (!row || !row.id) return null;
+        if (row.expires <= Date.now()) {
+          await trustStore('delete', endpoint);
+          return null;
+        }
+        try {
+          const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: row.iv }, row.wrapper, row.cipher);
+          return { id: row.id, secret: SafeDropCrypto.toHex(new Uint8Array(bytes)) };
+        } catch (_) { return null; }
+      }
+
+      async function verifyPin(pin, token = '', trustId) {
         const pairingSecret = String(pin || token || '');
         if (!pairingSecret) {
           showPinModal('先输入对方显示的 6 位配对码。');
@@ -1463,7 +1649,7 @@
           const verifyRes = await fetch('/api/v1/handshake/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: initData.session_id, proof })
+            body: JSON.stringify({ session_id: initData.session_id, proof, remember: !trustId, trust_id: trustId })
           });
 
           if (verifyRes.ok) {
@@ -1483,8 +1669,8 @@
             session.key = keyBytes;
             isVerified = true;
             setPairBusy(false);
-            // Deliberately nothing is written to sessionStorage or localStorage here: the code
-            // is the shared secret, and a stored copy is a stored way to impersonate us.
+            if (!trustId) await savePeer('portal', keyBytes, initData.session_id, verifyData.trust_id);
+            document.getElementById('forgetPortal').hidden = false;
             hidePinModal();
             dom.authBadge.className = 'auth-badge unlocked';
             dom.authBadgeText.textContent = '已连上，可以传输';
@@ -1494,6 +1680,7 @@
             return true;
           }
 
+          if (trustId && verifyRes.status === 403) await trustStore('delete', 'portal');
           setPairError({
             message: '对方不认这个配对码。',
             hint: '最常见的原因是配对码已经换过一组。回到对方屏幕上读新的那组，或者点下面的「清空重填」。'
@@ -1887,7 +2074,20 @@
       // 5. Fetch & render files for download
       async function fetchFiles() {
         try {
+          const requestSession = session.id;
           const res = await fetch('/api/v1/files/list', { headers: withSession() });
+          if (session.id !== requestSession) return;
+          if (res.status === 401 && requestSession) {
+            session.id = null;
+            session.key = null;
+            isVerified = false;
+            state.files = [];
+            renderFilesList();
+            const saved = await loadPeer('portal');
+            if (saved) await verifyPin('', saved.secret, saved.id);
+            else finishFailedPairing();
+            return;
+          }
           if (res.ok) {
             const data = await res.json();
             state.files = data.files || [];

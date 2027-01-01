@@ -114,7 +114,7 @@ function json(res) {
 }
 
 /** Perform the full pairing handshake as a LAN peer and return the session key. */
-async function pair(pinOverride) {
+async function pair(pinOverride, options = {}) {
   const keyPair = PROTO.generateKeyPair('x25519');
   const rawPub = PROTO.exportRawPublicKey(keyPair, 'x25519');
 
@@ -133,7 +133,7 @@ async function pair(pinOverride) {
 
   const verifyRes = await request('POST', '/api/v1/handshake/verify', {
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: initBody.session_id, proof })
+    body: JSON.stringify({ session_id: initBody.session_id, proof, ...options })
   });
 
   return { sessionId: initBody.session_id, key, verifyRes };
@@ -161,7 +161,8 @@ async function main() {
       PORT: String(HUB_PORT),
       TLS_PORT: String(TLS_PORT),
       // Keep the test from rewriting the repository's config.json.
-      SAFEDROP_CONFIG: path.join(VAULT_DIR, 'config.json')
+      SAFEDROP_CONFIG: path.join(VAULT_DIR, 'config.json'),
+      SAFEDROP_TRUST_FILE: path.join(VAULT_DIR, '.test-trust.json')
       // Note: no SAFEDROP_RELAY_TARGETS. The stub destination sits on this machine's own
       // subnet, which the relay guard must allow by default.
     },
@@ -737,16 +738,6 @@ async function main() {
     console.log('    (skipped: host has a single LAN address)');
   }
 
-  console.log('\n▶ Section 7: rate limiting');
-  let limited = false;
-  for (let i = 0; i < 12; i++) {
-    const attempt = await pair('123456' === String(HUB_PIN) ? '654321' : '123456');
-    if (attempt.verifyRes.status === 429) { limited = true; break; }
-  }
-  check('repeated wrong PINs trigger 429 rate limiting', () => {
-    assert.ok(limited, 'expected the hub to rate limit repeated pairing failures');
-  });
-
   console.log('\n▶ Section 8: phone-to-phone relay (sealed bytes forwarded untouched)');
   if (!RELAY_DEST_HOST) {
     skip('phone-to-phone relay',
@@ -1071,6 +1062,47 @@ async function main() {
   check('a refused chunk leaves neither a file nor a .part behind', () => {
     const leftovers = fs.readdirSync(VAULT_DIR).filter((n) => n.startsWith('geom_') || n.includes('task_geom_'));
     assert.deepStrictEqual(leftovers, [], `left on disk: ${leftovers.join(', ')}`);
+  });
+
+  console.log('\n▶ Remembered devices, revocation and rate limiting');
+  const first = await pair(await livePinNow(), { remember: true });
+  const id = json(first.verifyRes).trust_id;
+  const reconnect = PROTO.serverProof(first.key, 'trust-key:' + first.sessionId).toString('hex');
+  const beforeResume = await livePinNow();
+  const resumed = await pair(reconnect, { trust_id: id });
+  const afterResume = await livePinNow();
+  check('remembered peer proves a fresh session without rotating the displayed PIN', () => {
+    assert.strictEqual(id, PROTO.clientProof(first.key, 'trust-id:' + first.sessionId).toString('hex'));
+    assert.strictEqual(resumed.verifyRes.status, 200);
+    assert.notDeepStrictEqual(resumed.key, first.key);
+    assert.strictEqual(json(resumed.verifyRes).server_proof, PROTO.serverProof(resumed.key, resumed.sessionId).toString('hex'));
+    assert.strictEqual(beforeResume, afterResume);
+  });
+  const wrong = await pair(beforeResume, { trust_id: id });
+  check('a trust identifier alone cannot resume with a PIN', () => assert.strictEqual(wrong.verifyRes.status, 403));
+  const trustPath = path.join(VAULT_DIR, '.test-trust.json');
+  const saved = fs.readFileSync(trustPath, 'utf8');
+  fs.writeFileSync(trustPath, JSON.stringify([{ ...JSON.parse(saved)[0], expires: 0 }]));
+  const expired = await pair(reconnect, { trust_id: id });
+  check('expired credentials require pairing again', () => assert.strictEqual(expired.verifyRes.status, 403));
+  fs.writeFileSync(trustPath, saved);
+  const clearRequest = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'forget' }) };
+  const remote = await request('POST', '/api/v1/trust/clear', clearRequest);
+  const local = await request('POST', '/api/v1/trust/clear', { host: LOOPBACK, ...clearRequest });
+  const forgotten = await pair(reconnect, { trust_id: id });
+  check('only a local action can revoke trust and the old credential stops working', () => {
+    assert.strictEqual(remote.status, 403);
+    assert.strictEqual(local.status, 200);
+    assert.strictEqual(forgotten.verifyRes.status, 403);
+  });
+
+  let limited = false;
+  for (let i = 0; i < 12; i++) {
+    const attempt = await pair('123456' === String(HUB_PIN) ? '654321' : '123456');
+    if (attempt.verifyRes.status === 429) { limited = true; break; }
+  }
+  check('repeated wrong PINs trigger 429 rate limiting', () => {
+    assert.ok(limited, 'expected the hub to rate limit repeated pairing failures');
   });
 
   shutdown();

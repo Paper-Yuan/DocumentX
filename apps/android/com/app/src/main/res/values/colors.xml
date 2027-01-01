@@ -53,7 +53,7 @@
     <color name="error_light">@color/state_failure</color>
 
     <!-- Dark theme (default): #0B0D0F page, three raised surfaces, 1px hairlines instead of shadows -->
-    <color name="background_dark">#0B0D0F</color>
+    <color name="background_dark">#060709</color>
     <color name="surface_dark">#101215</color>
     <color name="surface_variant_dark">#16191D</color>
     <color name="surface_elevated_dark">#1D2126</color>
@@ -80,7 +80,7 @@
     <color name="eyecare_text_muted">#726E64</color>
 
     <!-- Light theme: #F5F6F7 page on #FFFFFF sheets -->
-    <color name="background_light">#F5F6F7</color>
+    <color name="background_light">#EAF3FF</color>
     <color name="surface_light">#FFFFFF</color>
     <color name="surface_variant_light">#F7F8F9</color>
     <color name="surface_elevated_light">#FFFFFF</color>
@@ -89,7 +89,7 @@
     <color name="border_hover_light">#CBCFD3</color>
     <color name="text_primary_light">#16181B</color>
     <color name="text_secondary_light">#5A6167</color>
-    <color name="text_muted_light">#8A9198</color>
+    <color name="text_muted_light">#466082</color>
 
     <!-- Ink as used on paper / white, for themes that flip the dark theme's polarity -->
     <color name="ink_on_paper">#16181B</color>
@@ -109,4 +109,15 @@
     <color name="transferring_status">@color/state_active_text</color>
     <color name="completed_status">@color/state_ready_text</color>
     <color name="failed_status">@color/state_failure_text</color>
+    <color name="glass_haze_dark">#3B4558</color>
+    <color name="glass_haze_light">#96C4FF</color>
+    <color name="glass_ink_blue">#134DA8</color>
+    <array name="tone_deep">
+        <item>#134DA8</item><item>#1254B0</item><item>#006655</item>
+        <item>#6239AF</item><item>#9B3159</item><item>#8C4706</item>
+    </array>
+    <array name="tone_soft">
+        <item>#FFFFFF</item><item>#91C6FF</item><item>#76E2C3</item>
+        <item>#C5ADFF</item><item>#FFB3CF</item><item>#FFCD83</item>
+    </array>
 </resources>

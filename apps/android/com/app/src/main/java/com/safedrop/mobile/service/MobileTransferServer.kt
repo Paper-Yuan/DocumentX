@@ -1,5 +1,6 @@
 package com.safedrop.mobile.service
 
+import com.safedrop.mobile.core.crypto.RememberedPeers
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -369,6 +370,8 @@ class MobileTransferServer(
         return port
     }
 
+    fun clearTrustedSessions() = e2eSessions.clear()
+
     fun stop() {
         isRunning = false
         try {
@@ -553,7 +556,16 @@ class MobileTransferServer(
                     }
 
                     var matchedKey: SecretKey? = null
-                    for (secret in pairingSecretCandidates()) {
+                    if (session.verified) {
+                        reject(409, "Conflict", "Session already verified")
+                        return
+                    }
+                    val resume = bodyJson.has("trust_id")
+                    val candidates = if (resume) {
+                        val id = bodyJson.optString("trust_id")
+                        listOfNotNull(RememberedPeers.load(context, "in:$id")?.secret)
+                    } else pairingSecretCandidates()
+                    for (secret in candidates) {
                         val candidate = try {
                             cryptoEngine.deriveSessionKey(session.keyPair, session.peerRawPublicKey, sessionId, secret)
                         } catch (_: Exception) {
@@ -578,12 +590,14 @@ class MobileTransferServer(
                     session.lastSeen = System.currentTimeMillis()
                     clearPairingFailures(clientIp)
 
-                    // Rotate credentials only after a successful pairing.
-                    refreshPairingPin()
+                    if (!resume) refreshPairingPin()
+                    val trustedId = if (!resume && bodyJson.optBoolean("remember"))
+                        RememberedPeers.save(context, cryptoEngine, matchedKey, sessionId) else null
 
                     val respObj = JSONObject().apply {
                         put("code", 0)
                         put("status", "verified")
+                        if (trustedId != null) put("trust_id", trustedId)
                         put("session_id", sessionId)
                         put("server_proof", cryptoEngine.bytesToHex(cryptoEngine.serverProof(matchedKey, sessionId)))
                         put("message", "Encrypted session established")

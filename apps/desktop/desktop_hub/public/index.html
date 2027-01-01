@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#101215">
+  <meta name="theme-color" content="#060709">
   <title>SafeDrop - 局域网文件传输</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -34,19 +34,33 @@
         </svg>
       </button>
 
+      <label class="tone-control" title="主题色调">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.7 1-3.2-1.1-1.7.2-3.1 2-3.1h2C24 14.7 21 3 12 3Z"/>
+          <circle cx="7.5" cy="11" r=".8"/><circle cx="11" cy="7.5" r=".8"/><circle cx="16" cy="9" r=".8"/>
+        </svg>
+        <select id="tonePicker" aria-label="主题色调">
+          <option value="default">默认</option>
+          <option value="ocean">海蓝</option>
+          <option value="mint">薄荷</option>
+          <option value="iris">鸢紫</option>
+          <option value="rose">玫瑰</option>
+          <option value="amber">琥珀</option>
+        </select>
+      </label>
       <div class="theme-segmented" id="themeSegmented" role="group" aria-label="显示模式">
         <div class="theme-seg-glider" id="themeSegGlider"></div>
-        <button class="theme-seg-btn active" data-theme="dark-theme" title="深色">
+        <button class="theme-seg-btn active" data-theme="dark-theme" title="黑色">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-          <span>深色</span>
+          <span>黑色</span>
         </button>
         <button class="theme-seg-btn" data-theme="eyecare-theme" title="暖纸护眼">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>护眼</span>
         </button>
-        <button class="theme-seg-btn" data-theme="light-theme" title="浅色">
+        <button class="theme-seg-btn" data-theme="light-theme" title="白蓝">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-          <span>浅色</span>
+          <span>白蓝</span>
         </button>
       </div>
 
@@ -116,6 +130,7 @@
     <main class="main-content">
       <!-- 设备发现 -->
       <section class="tab-pane active" id="radarTab">
+        <h2 class="workspace-heading">设备与传输</h2>
         <div class="discovery-hub-card">
           <div class="radar-instrument">
             <div class="radar-dial" aria-hidden="true">
@@ -183,8 +198,8 @@
               </svg>
             </div>
             <div class="drop-text-group">
-              <p class="drop-title">把文件拖到这里</p>
-              <p class="drop-desc">支持多选。未选择设备时，文件将保存到本机接收目录。</p>
+              <p class="drop-title">发送文件</p>
+              <p class="drop-desc">拖放或选择文件。未选择设备时，文件保存到本机。</p>
             </div>
             <button class="btn btn-primary drop-action-btn" id="chooseFileBtn">
               <span>选择文件</span>
@@ -215,7 +230,7 @@
             <div class="chat-unselected-state" id="chatUnselectedState">
               <div class="empty-state">
                 <p>还没有选中的设备</p>
-                <span>在左边点一台设备，就能互发文件和消息。</span>
+                <span>选择一台已连接的设备，即可互发文件和消息。</span>
               </div>
             </div>
 
@@ -372,6 +387,13 @@
 
         <div class="settings-card">
           <h3 class="settings-section-title">配对与身份</h3>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">已信任的设备</span>
+              <span class="setting-desc">90 天内重连免输验证码。清除后所有设备需重新配对。</span>
+            </div>
+            <button class="btn btn-secondary" id="forgetDevices">全部清除</button>
+          </div>
 
           <div class="setting-row">
             <div class="setting-info">
@@ -552,7 +574,7 @@
       </div>
 
       <div class="pair-foot">
-        <p class="pair-privacy">配对码只在这次连接里使用：不写入磁盘、不保存、页面关掉就没了。这样即使这台电脑被别人拿到，也还原不出你们的会话。</p>
+        <p class="pair-privacy">配对成功后在本机记住对方 90 天，不保存配对码。可在设置中清除。</p>
         <div class="pair-actions">
           <button class="btn btn-ghost btn-sm" id="pairRetryFetch">对方换了一组？重新获取</button>
           <button class="btn btn-secondary" id="pairCancelBtn">取消</button>

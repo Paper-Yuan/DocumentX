@@ -1,21 +1,13 @@
-/* =========================================================
-   SafeDrop Hub - "本地仪表台" / local instrument panel
-   ---------------------------------------------------------
-   Ink-first: neutral surfaces carry the structure, and chromatic colour is
-   reserved for state only. No brand gradient anywhere, no coloured glow, no
-   frosted-glass panels, no network fonts (this app is sold as LAN-only, so a
-   webfont would silently fail on the exact network it exists for).
-
-   Radii: 4 / 8 / 12.  --radius-full is for real status chips, dots and the
-   progress bar only, never for panels or buttons.
-   Shadows: floating layers only (menu, dialog, toast), neutral and short.
-   Motion: 120-180ms ease-out on hover/press, one fade per panel switch.
-   ========================================================= */
+/* SafeDrop: static black and blue glass, plus warm paper. */
 
 :root {
+  --tone-deep: currentColor;
+  --tone-soft: currentColor;
+  --tone: currentColor;
+  --ink-hover: currentColor;
   /* Type. Zero network fonts: every face here ships with the OS. */
-  --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-data: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  --font-ui: "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-data: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, "Liberation Mono", monospace;
 
   /* Radii: three steps, plus a full round reserved for chips and dots. */
   --radius-xs: 4px;
@@ -65,7 +57,12 @@
 
 /* ---------------------------------------------------------------- dark --- */
 body.dark-theme {
-  --bg-app: #101215;
+  --pane: rgba(16, 19, 25, .68);
+  --edge: rgba(255,255,255,.15);
+  --shine: rgba(255,255,255,.09);
+  --haze: #3b4558;
+
+  --bg-app: #060709;
   --bg-surface: #16191D;
   --bg-raised: #1D2126;
   --bg-input: #1D2126;
@@ -109,7 +106,7 @@ body.dark-theme {
   --radar-sweep: rgba(232, 235, 237, 0.10);
   --scrim: rgba(6, 7, 9, 0.62);
 
-  --scrollbar-track: #101215;
+  --scrollbar-track: #060709;
   --scrollbar-thumb: #2C3238;
   --scrollbar-thumb-hover: #3E464E;
 }
@@ -118,6 +115,10 @@ body.dark-theme {
 /* Warm paper identity, but the SAME ink + semantic system as the other two:
    the selected state is ink, not a green brand hue. */
 body.eyecare-theme {
+  --haze: transparent;
+  --edge: transparent;
+  --shine: transparent;
+  --pane: transparent;
   --bg-app: #EDE7D8;
   --bg-surface: #F4EFE2;
   --bg-raised: #FBF7EC;
@@ -167,21 +168,26 @@ body.eyecare-theme {
 
 /* ---------------------------------------------------------------- light --- */
 body.light-theme {
-  --bg-app: #F5F6F7;
+  --pane: rgba(255,255,255,.65);
+  --edge: rgba(118,158,218,.38);
+  --shine: white;
+  --haze: #96c4ff;
+
+  --bg-app: #eaf3ff;
   --bg-surface: #FFFFFF;
   --bg-raised: #FFFFFF;
   --bg-input: #FFFFFF;
 
-  --text-main: #16181B;
-  --text-secondary: #4A5158;
-  --text-muted: #6C747C;
+  --text-main: #10284c;
+  --text-secondary: #334f73;
+  --text-muted: #466082;
   --text-dimmed: #8E969E;
 
-  --ink: #16181B;
+  --ink: #134da8;
   --ink-on: #FFFFFF;
-  --ink-hover: #000000;
+  --ink-hover: #0d3980;
   --ink-quiet: rgba(22, 24, 27, 0.06);
-  --focus-ring: #16181B;
+  --focus-ring: #134da8;
 
   --border: rgba(20, 22, 25, 0.12);
   --border-hover: rgba(20, 22, 25, 0.24);
@@ -209,7 +215,7 @@ body.light-theme {
   --radar-sweep: rgba(22, 24, 27, 0.08);
   --scrim: rgba(20, 22, 25, 0.32);
 
-  --scrollbar-track: #F5F6F7;
+  --scrollbar-track: #eaf3ff;
   --scrollbar-thumb: #D2D6DA;
   --scrollbar-thumb-hover: #B6BBC1;
 }
@@ -235,32 +241,7 @@ body.light-theme {
   --border-active: var(--focus-ring);
 }
 
-/* =========================================================
-   Theme cross-fade
-   ========================================================= */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.35s;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
 
-::view-transition-old(root) {
-  animation-name: theme-crossfade-old;
-}
-
-::view-transition-new(root) {
-  animation-name: theme-crossfade-new;
-}
-
-@keyframes theme-crossfade-old {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
-@keyframes theme-crossfade-new {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
 
 /* =========================================================
    Base
@@ -3463,4 +3444,167 @@ body.light-theme .chat-bubble.incoming .chat-bubble-content {
 @media (max-width: 380px) {
   .theme-seg-btn span { display: none; }
   .theme-seg-btn { width: 34px; justify-content: center; }
+}
+
+/* Static glass. Keep dialogs opaque and their fixed positioning intact. */
+body:is(.dark-theme, .light-theme) {
+  isolation: isolate;
+}
+
+body.dark-theme::before, body.light-theme::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 85% 12%, var(--haze), transparent 49%),
+              radial-gradient(ellipse at 8% 92%, var(--haze), transparent 42%);
+}
+body:is(.dark-theme, .light-theme) :is(.app-header, .desktop-sidebar, .mobile-bottom-nav, .discovery-hub-card, .drop-zone-card, .settings-card, .about-card, .chat-layout, .device-card, .files-list > .empty-state, .transfers-list > .empty-state, #devicesGrid .empty-state) {
+  background-color: var(--pane);
+  border-color: var(--edge);
+  box-shadow: inset 0 1px var(--shine);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  backdrop-filter: blur(20px) saturate(125%);
+}
+body:is(.dark-theme, .light-theme),
+body:is(.dark-theme, .light-theme) *,
+body:is(.dark-theme, .light-theme) *::before,
+body:is(.dark-theme, .light-theme) *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* The two work areas share a baseline. Drop targets stay distinct from device actions. */
+.app-header { height: 62px; padding-inline: 24px; }
+.app-title { font-size: 19px; }
+.main-content { padding: 28px clamp(22px, 4vw, 64px); }
+.tab-pane { max-width: 1120px; }
+.desktop-sidebar {
+  margin: 24px 0 24px 20px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+}
+.nav-item { min-height: 46px; gap: 12px; font-size: 14px; border-radius: 13px; }
+body .desktop-sidebar .nav-item.active { background: var(--ink); color: var(--ink-on); }
+.nav-item.active::before { display: none; }
+.workspace-heading, .tab-pane > .section-header .section-title {
+  font-size: clamp(23px, 2vw, 30px);
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+.workspace-heading { margin: 0 0 18px; }
+#radarTab > .section-header .section-title { font-size: 17px; }
+#radarTab > .section-header { margin: 26px 0 14px; }
+.discovery-hub-card, .drop-zone-card, .settings-card, .about-card,
+.chat-layout, .device-card, #devicesGrid .empty-state { border-radius: 20px; }
+.drop-icon-wrap { background: var(--ink-quiet); color: var(--ink); }
+.drop-action-btn { border-radius: 12px; min-height: 44px; }
+#devicesGrid .empty-state { padding: 30px 16px; gap: 9px; }
+.empty-state p { font-size: 16px; }
+.empty-state span { font-size: 14px; color: var(--text-secondary); }
+.settings-card, .about-card { padding: 22px; margin-top: 16px; }
+.settings-section-title { font-size: 17px; }
+.chat-layout { height: calc(100dvh - 120px); }
+.chat-sidebar, .chat-main-pane { background: transparent; }
+.chat-sidebar-header, .chat-header-bar { min-height: 62px; }
+.chat-sidebar-title { font-size: 16px; }
+.transfers-list:empty, .files-list:empty { min-height: 120px; }
+body:is(.dark-theme, .light-theme) .drop-zone-card:is(:hover, .drag-over) {
+  border-color: var(--ink);
+  background: var(--bg-raised);
+}
+@media (min-width: 1080px) {
+  #radarTab.active {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    column-gap: 18px;
+  }
+  #radarTab > :is(.workspace-heading, .section-header, .devices-grid) { grid-column: 1 / -1; }
+  .discovery-hub-card, .drop-zone-card { margin: 0; min-height: 274px; }
+  .discovery-hub-card { gap: 14px; }
+  .drop-zone-card { display: grid; place-items: center; }
+  .drop-zone-content { flex-direction: column; gap: 14px; text-align: center; }
+  .drop-icon-wrap { width: 54px; height: 54px; border-radius: 18px; }
+  .drop-icon-wrap svg { width: 26px; height: 26px; }
+  .drop-action-btn { min-width: 154px; }
+  .drop-text-group { max-width: 260px; }
+  .radar-readout-heading { flex-wrap: wrap; }
+}
+@media (max-width: 680px) {
+  .app-header { height: 56px; padding-inline: 10px; }
+  .app-title { font-size: 15px; }
+  .main-content { padding: 16px 14px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .mobile-bottom-nav {
+    left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    height: 62px; padding: 0; border-radius: 20px; border: 1px solid var(--border);
+  }
+  .workspace-heading { font-size: 21px; margin-bottom: 12px; }
+  .chat-layout { height: auto; }
+  .settings-card, .about-card, #devicesGrid .empty-state { padding: 16px; }
+  .discovery-hub-card { padding: 16px; }
+  .radar-readout-heading .eyebrow { font-size: 16px; }
+  .drop-title { font-size: 15px; }
+  .bottom-nav-item.active { color: var(--ink); }
+}
+
+/* Optional tint; contrast follows the active surface. */
+body[data-tone]:not([data-tone="default"]) {
+  --tone: var(--tone-deep);
+  --ink: var(--tone);
+  --accent: var(--tone);
+  --focus-ring: var(--tone);
+  --ink-hover: color-mix(in srgb, var(--tone), black 18%);
+  --accent-hover: var(--ink-hover);
+  --haze: color-mix(in srgb, var(--tone-soft), white 26%);
+  --ink-quiet: color-mix(in srgb, var(--tone) 10%, transparent);
+}
+body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
+  --tone: var(--tone-soft);
+  --ink-hover: color-mix(in srgb, var(--tone), white 30%);
+  --haze: color-mix(in srgb, var(--tone), black 67%);
+}
+.tone-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  color: var(--accent);
+}
+.tone-control svg { width: 18px; height: 18px; position: absolute; left: 8px; pointer-events: none; }
+.tone-control select {
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: transparent;
+  color: inherit;
+  height: 100%;
+  padding: 0 6px 0 30px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tone-control option { background: var(--bg-surface); color: var(--accent); }
+.tone-control:focus-within { outline: 2px solid var(--focus-ring); border-radius: 11px; }
+@media (max-width: 680px) {
+  .tone-control { width: 34px; flex: none; }
+  .tone-control select { width: 34px; padding: 0; opacity: 0; }
+  .header-right, .header-actions { gap: 3px; }
+}
+
+.settings-badge { white-space: nowrap; flex: none; }
+.setting-info { min-width: 0; }
+.setting-desc, .drop-desc, .empty-state span { line-height: 1.7; }
+.settings-section-title { color: var(--text-secondary); letter-spacing: normal; }
+.nav-item, .section-title, .drop-title, .app-title { letter-spacing: normal; }
+body[data-tone]:not([data-tone="default"]) .discovery-hub-card {
+  --radar-line: color-mix(in srgb, var(--tone) 38%, transparent);
+  --radar-sweep: color-mix(in srgb, var(--tone) 28%, transparent);
+}
+@media (max-width: 440px) {
+  .theme-seg-btn span { display: none; }
+  .theme-seg-btn { width: 32px; justify-content: center; }
+  .header-left { gap: 5px; }
 }

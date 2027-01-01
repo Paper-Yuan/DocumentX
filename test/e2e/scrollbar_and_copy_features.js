@@ -402,7 +402,7 @@ it('the copy menu is a floating layer, not a frosted panel', () => {
   const hover = hub.rules.find(r => r.selectors.some(s => /\.chat-context-menu-item:hover$/.test(s)));
   assert(hover, 'a menu item has no hover state, so nothing tracks the pointer');
   const glass = hub.rules.filter(r => r.decls.some(([k]) => k === 'backdrop-filter'));
-  assert(glass.length === 0, `${glass.length} rules still use backdrop-filter (frosted panels were removed with the old design)`);
+  assert(!glass.some(r => r.selectors.some(s => s.includes('.chat-context-menu'))), 'copy menu must stay opaque');
   return 'fixed layer on a raised surface with a float shadow and a hover state';
 });
 

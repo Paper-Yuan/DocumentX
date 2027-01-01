@@ -6,7 +6,7 @@ Android 客户端，作为桌面端 hub 的接入方：发现电脑、扫码或�
 
 ## 一、 交付产物
 
-当前源码 v2.0.0 使用 `safedrop-e2e-v2`，请搭配同版本桌面端。下方旧版安装包与当前源码不互通。
+当前源码 v2.1.0 使用 `safedrop-e2e-v2`，请搭配同版本桌面端。下方旧版安装包与当前源码不互通。
 
 1. **旧版安装包**：[SafeDrop-Android-1.3.0.apk](https://github.com/Paper-Yuan/DocumentX/releases/tag/v1.3.0)（Android 8.0 ~ 14+，v1.3.0，含传输加密）。本地 `apps/android/SafeDrop-release.apk` 只是 `node pack_apk.js` 从 Gradle 产物归档出来的**构建中间物**，已 gitignore、不入库，所以要看成品请从 Release 页下载；两者字节一致（sha256 `22f570a7…ab40d1b`）。
 
@@ -85,6 +85,8 @@ apps/android/
 | 手机间传输 | 发送方与目标手机直接协商会话，桌面 hub 仅转发密文，不持有该密钥 |
 
 **关于手机间传输**：目标为另一台手机时，hub 没有该手机的密钥，因此发送方会自行与目标完成握手（复用扫码/PIN 配对得到的凭据），再让 hub 转发已封装的分块。接收端用它与发送方协商出的密钥解密。这样即便中经桌面端，文件内容对 hub 仍不可见。
+
+**关于免码重连**：首次读码配对成功后，两端各自用会话密钥的 HMAC 证明派生续连凭据（`trust-id:` / `trust-key:` 域分离），Android 端存进 `EncryptedSharedPreferences`（`RememberedPeers.kt`，90 天过期、最多 32 条，键为 `out:<host>:<port>` 或 `in:<id>`）。下次连接自动用凭据代替配对码，但仍要完成一次新的 X25519 握手与双向证明；凭据过期或被桌面端清除后自动回到读码配对。
 
 **关于 nonce**：早期实现由分块序号推导 nonce，同一会话内传第二个文件时会复用 nonce，进而泄露 GCM 密钥流。现已改为随机生成，并由 `testNonceIsRandomPerChunk` 锁定该行为。
 

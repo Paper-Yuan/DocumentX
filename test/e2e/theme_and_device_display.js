@@ -8,7 +8,7 @@
  *   - the three themes are the same contract (no theme missing a token components read)
  *   - everything the UI paints with comes from that contract, not from an inline hue
  *   - nothing is fetched over the network (this product is sold as LAN-only)
- *   - neutral surfaces carry structure, chromatic colour is reserved for state
+ *   - neutral black and paper modes plus blue ink on the light theme
  *   - the primary action is an ink plate: no gradient, no coloured glow
  *   - state and selection survive a colour-blind user and a greyscale screen
  *   - the device grid cannot force its own tracks open
@@ -370,19 +370,19 @@ it('text sitting on the interactive ink is legible in every theme', () => {
   return worst.map(w => `${w.t[0]}=${w.c.toFixed(1)}`).join(' ');
 });
 
-it('structure is neutral and colour is reserved for state', () => {
+it('black and paper use neutral ink, white-blue uses blue ink', () => {
   const offenders = [];
   for (const t of THEMES) {
-    // Ink, hairlines and body text carry no hue at all: they are the structure.
+    // White-blue uses a blue foreground. The black and paper modes keep neutral ink.
     for (const name of ['--ink', '--ink-hover', '--text-main', '--border', '--border-strong', '--border-hover', '--state-offline']) {
       const c = parseColor(lookup(hub, t, name));
       if (!c) continue;
-      if (chroma(c) > 16) offenders.push(`${t} ${name} is ${c.slice(0, 3).join(',')} (chroma ${chroma(c)}), and structure must be neutral`);
+      if (t === "light" && ["--ink","--ink-hover","--text-main"].includes(name)) assert(c[2] > c[0], "expected blue ink"); else if (chroma(c) > 16) offenders.push(`${t} ${name} is ${c.slice(0, 3).join(',')} (chroma ${chroma(c)}), and structure must be neutral`);
     }
     // Secondary/muted text may keep a whisper of the paper's warmth, but not a hue.
     for (const name of ['--text-secondary', '--text-muted', '--text-dimmed']) {
       const c = parseColor(lookup(hub, t, name));
-      if (c && chroma(c) > 24) offenders.push(`${t} ${name} is tinted to a hue (chroma ${chroma(c)})`);
+      if (c && chroma(c) > (t === "light" ? 65 : 24)) offenders.push(`${t} ${name} is tinted to a hue (chroma ${chroma(c)})`);
     }
     for (const name of ['--bg-app', '--bg-surface', '--bg-raised', '--bg-input', '--scrollbar-track', '--scrollbar-thumb']) {
       const c = parseColor(lookup(hub, t, name));
@@ -397,7 +397,7 @@ it('structure is neutral and colour is reserved for state', () => {
     }
   }
   assert(offenders.length === 0, offenders.join('\n'));
-  return 'ink/text/border achromatic, 4 state hues chromatic per theme';
+  return 'theme ink, borders and four state colours checked';
 });
 
 it('the four state hues are four different hues, and each tint shares its base hue', () => {
@@ -532,7 +532,7 @@ it('no UI file fetches a font or any other resource over the network', () => {
 });
 
 const OS_SAFE_GENERIC = /^(system-ui|ui-monospace|ui-sans-serif|ui-serif|sans-serif|serif|monospace|cursive|fantasy)$/i;
-const OS_SAFE_NAMED = ['segoe ui variable text', 'segoe ui', 'pingfang sc', 'microsoft yahei', 'sf mono', 'consolas', 'cascadia mono', 'liberation mono', '-apple-system', 'blinkmacsystemfont'];
+const OS_SAFE_NAMED = ['segoe ui variable text', 'segoe ui', 'pingfang sc', 'microsoft yahei', 'microsoft yahei ui', 'noto sans cjk sc', 'sf mono', 'consolas', 'cascadia mono', 'liberation mono', '-apple-system', 'blinkmacsystemfont'];
 
 function facesOf(value) {
   return value.split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
@@ -586,7 +586,7 @@ it('the primary action is an ink plate: no gradient, no coloured glow', () => {
   const plate = THEMES.map(t => {
     const decl = hub.rules.find(r => r.selectors.some(s => s === '.btn-primary')).decls.find(([k]) => k === 'background')[1];
     const c = colorOf(hub, t, decl);
-    assert(c && chroma(c) <= 16, `${t}: the primary plate resolves to a chromatic colour (${c ? c.slice(0, 3).join(',') : 'unresolved'})`);
+    assert(c && (t === "light" ? c[2] > c[0] : chroma(c) <= 16), `${t}: the primary plate resolves to a chromatic colour (${c ? c.slice(0, 3).join(',') : 'unresolved'})`);
     return `${t} chroma ${chroma(c)}`;
   });
   return `plate takes --ink (no gradient, no glow): ${plate.join(', ')}`;
@@ -599,7 +599,7 @@ it('gradients are decoration, never a control', () => {
       for (const [k, v] of rule.decls) {
         if (!/gradient\(/.test(v)) continue;
         if (isControlSelector(rule.selectors.join(', '))) offenders.push(`${label}: \`${rule.selectors[0]}\` fills a control with a gradient`);
-        if (/\blinear-gradient\(|\bradial-gradient\(/.test(v)) offenders.push(`${label}: \`${rule.selectors[0]}\` uses a ${v.match(/(linear|radial)-gradient/)[0]} - the ink system has none`);
+        if (!rule.selectors.every(s => s.endsWith("::before") && s.startsWith("body")) && /\b(?:linear|radial)-gradient\(/.test(v)) offenders.push(`${label}: \`${rule.selectors[0]}\` uses a ${v.match(/(linear|radial)-gradient/)[0]} - the ink system has none`);
         const declarative = rule.decls.some(([kk, vv]) => kk === 'pointer-events' && vv === 'none');
         if (!declarative) offenders.push(`${label}: the gradient on \`${rule.selectors[0]}\` is not marked pointer-events:none, so it is an element the user can hit`);
       }
@@ -751,21 +751,15 @@ it('device rows keep their avatar square and their status dot a dot', () => {
   return `avatar ${avatar}px square, dot ${dot}px round and token-painted`;
 });
 
-it('the theme cross-fade is a fade, and motion is opt-out', () => {
-  const vt = hub.rules.filter(r => r.selectors.some(s => /::view-transition-(old|new)\(root\)/.test(s)) && !r.media);
-  assert(vt.length, 'the view-transition rules are gone, so a theme switch snaps');
-  const names = vt.flatMap(r => r.decls.filter(([k]) => k === 'animation-name').map(([, v]) => v));
-  assert(names.length, 'the view-transition layers name no keyframes, so nothing animates');
-  const durations = vt.flatMap(r => r.decls.filter(([k]) => k === 'animation-duration').map(([, v]) => parseFloat(v)));
-  assert(durations.length, 'no view-transition layer sets a duration, so it never fades');
-  assert(durations.every(d => d > 0), `a view-transition layer is ${durations.join('/')}s`);
-  assert(new Set(durations).size === 1, `out and back differ (${durations.join('/')}); the panel flashes mid-switch`);
-  assert(Math.max(...durations) <= 0.4, `${Math.max(...durations)}s is a wait, not a cross-fade`);
-  const reduced = hub.rules.some(r => /prefers-reduced-motion/.test(r.media));
-  assert(reduced, 'nothing honours prefers-reduced-motion, so the radar sweeps forever for users who asked it not to');
-  const bodyFade = hub.rules.some(r => r.selectors.some(s => s === 'body') && r.decls.some(([k, v]) => k === 'transition' && /var\(--transition-theme\)|background-color/.test(v)));
-  assert(bodyFade, 'the app background no longer transitions, so themes snap while everything else fades');
-  return `${durations[0]}s both ways, ${names.length} keyframe layers, reduced-motion honored`;
+it('black and blue glass are static on both surfaces', () => {
+  for (const sheet of [hub, portal]) {
+    const rules = sheet.rules.filter(r => r.selectors.join(',').includes('body:is(.dark-theme'));
+    for (const key of ['animation', 'transition']) {
+      assert(rules.some(r => r.decls.some(([k, v]) => k === key && v.startsWith('none'))), key);
+    }
+    assert(rules.some(r => r.decls.some(([k, v]) => k === 'backdrop-filter' && v.includes('blur('))), 'missing glass');
+  }
+  return 'static glass panels';
 });
 
 it('the browser chrome colour tracks an app surface and stays neutral', () => {

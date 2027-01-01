@@ -242,7 +242,7 @@ let shortcuts = vec![
 
 ## 许可证
 
-[SafeDrop MIT-NC 非商业许可](../LICENSE)
+[SafeDrop MITNC-1.1](../LICENSE)
 
 ## 支持
 

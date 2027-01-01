@@ -100,6 +100,7 @@ class RadarView @JvmOverloads constructor(
 
     fun setThemeMode(theme: String) {
         currentTheme = theme
+        if (theme == Palette.EYECARE && isShown) resumeSweep() else pauseSweep()
         applyThemeColors()
         invalidate()
     }
@@ -149,7 +150,7 @@ class RadarView @JvmOverloads constructor(
     }
 
     private fun resumeSweep() {
-        if (animating || !isAttachedToWindow) return
+        if (currentTheme != Palette.EYECARE || animating || !isAttachedToWindow) return
         if (!ValueAnimator.areAnimatorsEnabled()) {
             // Animator duration scale is off: a loop that invalidates a picture which can never
             // move is pure battery drain, so draw one static frame and stop.

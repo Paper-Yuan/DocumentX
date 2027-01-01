@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/github/v/release/Paper-Yuan/DocumentX?label=version" alt="Latest release: v1.3.0">
   </a>
   <a href="https://github.com/Paper-Yuan/DocumentX/blob/main/LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT--NC-blue" alt="License: MIT-NC">
+    <img src="https://img.shields.io/badge/license-MITNC--1.1-blue" alt="License: MITNC-1.1">
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%20%7C%20Web-blue" alt="Platforms">
 </p>
@@ -35,7 +35,7 @@ SafeDrop 是一个局域网文件互传工具，三个端：
 
 **不适合**：跨网络或公网传输（做不到，代码里没有中继服务）；需要强身份认证的场合（配对码只有 6 位数字，见「安全边界」）；把 hub 长期开着暴露在你不控制的网络里。
 
-**当前源码版本 v2.0.0**，桌面端与 Android 端请一起升级。
+**当前源码版本 v2.1.0**，桌面端与 Android 端请一起升级。
 
 **发布状态**：v1.3.0 是唯一带安装包的 release，而它说的是 `safedrop-e2e-v1`，与当前 `main`（v2）**不互通**——`git show v1.3.0:computer-design/desktop_hub/crypto_protocol.js` 里就是这个常量。要用当前协议的完整行为，请从源码跑。
 
@@ -56,7 +56,7 @@ node apps/desktop/desktop_hub/server.js
 
 ```bash
 # 2) 验证传输加密真的在工作：它自己起一个 hub，端口按进程号算（17000+），不占 8899
-node test/e2e/encryption_e2e.js          # 60 项断言，实测全部通过
+node test/e2e/encryption_e2e.js          # 64 项断言，实测全部通过
 ```
 
 ```bash
@@ -92,6 +92,7 @@ cd apps/android/com
 | 自签名 HTTPS 门户（纯 Node 生成 P-256 证书，带 IP SAN），门户内的浏览器加密代码 | `tls_selfsigned.js`、`public/portal.html` | `encryption_e2e.js` Section 9 / 10（第 10 节真的执行 `portal.html` 里的代码） |
 | HTTP `announce` 上报与多设备共存（含 12 秒过期窗口） | `server.js` | `multi_device_and_portal.js` |
 | 跨端常量一致：`protocol.json` 单一来源，四份实现 + 两份 portal 副本 | `protocol.json`、`scripts/protocol.js` | `node scripts/protocol.js check` |
+| 已配对设备免码重连：续连凭据由会话密钥的 HMAC 证明派生，90 天过期、每端最多 32 条、只能本机清除，续连仍需新的握手证明 | `server.js`、`RememberedPeers.kt`、`public/app.js`、`public/portal.html` | `encryption_e2e.js` 的信任续连一节 |
 | 版本号一致（hub / Tauri 配置 / npm / Cargo.toml / Cargo.lock / Android / 3 个 C# 组件 / CHANGELOG / README，共 11 个文件） | `scripts/version-check.js` | `node scripts/version-check.js` → 19/19 |
 | 安装包载荷完整（后端模块自动收集 + `require()` 依赖校验，缺一即构建失败） | `installer/payload_check.js` | `node apps/desktop/installer/test_payload_check.js` → 11 项 |
 
@@ -105,13 +106,13 @@ cd apps/android/com
 - **Android 端全部行为**：前台服务保活、WakeLock、扫码配对、系统分享入口、分区存储写入、以及手机接收端的定位写入 / CORS / 限流。CI 的 Android job 没有模拟器，只跑 JVM 单元测试，所以这些只是"编译通过 + 加密实现与契约一致"。
 - **Android 的雷达盘**：`activity_main.xml` 的 `cardRadar` 里现在放的是 `RadarView` 本体，替掉了那张静态 `ic_radar` 图标以及它身后两片 `bg_circle` 墨色圆盘；`MainActivity.applyThemeMode()` 像对待五个 adapter 那样把主题模式告诉它，`updateRadarPeer()` 只在**持有已验证会话**的那个 peer 上点亮信标（一块盘上唯一的一处色相，所以它说的是"配对上了"，不是"看见了"）。**但这一切实证只到"编译通过"为止**：这台机器没有模拟器，盘面尺寸（`radar_dial_size`，88/96dp）够不够让四个距离标签各占一行、信标落在哪，都只能上真机看。`RadarView` 的动画只在它**真被看见**时才走：`onVisibilityAggregated()` 一并覆盖可见性、窗口焦点和息屏三种情况，不可见就 cancel 并丢弃这个 animator（下次可见时重建，所以不存在"重启一个已被框架结束的 animator"这种问题）；系统把动画时长缩放关掉时（`ValueAnimator.areAnimatorsEnabled()` 为 false）根本不建循环，只画一帧静态盘——一块永远不会动的表盘持续 invalidate 纯粹是耗电。这两件事都是这次补上的，此前它除了 detach 没有任何停止入口。另外一块盘只画一个信标，所以同时在线的多台设备里只有配对的那一台会上盘——在线台数仍是那张徽标在说。
 - **Windows 安装包构建本身**：`build_installer.js` 的载荷校验逻辑有单测（第一档最后一行）；脚本自身的目录常量已随重构修正，但**没有跑过一次真实构建**（需要 Inno Setup 与 .NET 编译器），所以"安装包能出"这件事仍只有代码审阅级保证。
+- **Flutter + Rust 手机客户端**（`apps/mobile`）：`flutter test` 覆盖手动地址校验、窄屏布局与主题切换；`flutter build apk` 产出包含 ARM64 与 x86_64 Rust 库的安装包。局域网发现与真实手机上的互传行为只到"编译通过 + 单元测试"这一层，没有实机验证。
 
 ### 三 · 计划中（现在代码里没有）
 
 - **断点续传**。地基有了（定位写入 + 只认认证过的块），但发送端无从知道对方已经有哪些块；`server.js` 里的 `transferProgress` / `persistProgress()` / `findMissingChunks()` 是死代码——只有启动时 `loadPersistedProgress()` 被调用，传输过程中既不写也不用。
 - **批量下载（TAR.GZ）**、**带时效的二维码分享链接**。
 - **手机侧 HTTPS 门户**。目前手机只监听 HTTP，所以手机当 hub 时那个网页门户打不开配对。
-- **持久信任设备身份**，免掉每次读码。
 - **macOS / Linux 实机验证**：Tauri 代码是跨平台的，但没人在这两个系统上跑过。
 
 ---
@@ -129,10 +130,10 @@ cd apps/android/com
 - **桌面端自身到 hub 之间是明文 HTTP。** 本机回环不加密。同一台机器上的不受信进程能看到这段流量。
 - **Web 门户只有走 HTTPS 才加密。** 浏览器只在安全上下文里暴露 WebCrypto；`http://` 打开时页面直接拒绝配对（不是降级成明文）。手机只提供 HTTP，所以**手机上的网页门户无法完成配对**，它只是个提示页。
 - **限流是抑制，不是阻断。** 每来源 8 次失败封 5 分钟，换地址即可绕过——这是局域网威胁模型下的取舍。
-- **没有持久信任。** 每次接入都要重新读码，会话密钥只存内存。
+- **免码重连不是永久身份。** 首次读码配对成功后，双方各自用会话密钥的 HMAC 证明派生一份续连凭据（不是把 PIN 或会话密钥存盘），有效期 90 天，每端最多保留 32 条。之后接入仍需新的 X25519 握手与 HMAC 证明，只是用这份凭据代替屏幕上的配对码；凭据绑定的是那一台配对过的设备，过期或被清除后立刻回到读码配对。
 - **自签名证书只提供传输加密，不提供身份认证**（身份靠 PIN + 握手 HMAC），所以首次访问的证书警告是预期行为，但别把它当成"已经确认了对端是谁"。
 
-**因此**：不要在公共 Wi-Fi 或你不控制的网络上用；要跨不可信链路就自己叠 VPN，或者等中继 / 持久信任落地。
+**因此**：不要在公共 Wi-Fi 或你不控制的网络上用；要跨不可信链路就自己叠 VPN，或者等中继落地。
 
 上报漏洞走 GitHub 的 Private security vulnerability reporting，不要开公开 Issue。
 
@@ -160,15 +161,19 @@ DocumentX/
 │   │   │       └── style.css         # 三套主题
 │   │   ├── tauri-app/                # Tauri 2 外壳：托盘 + 3 个全局快捷键
 │   │   └── installer/                # Windows 自解压安装包构建（C# 向导 + Node 打包脚本）
-│   └── android/
-│       ├── com/                      # Android 工程（Kotlin + ViewBinding，minSdk 26 / targetSdk 34）
-│       │   ├── app/src/main/assets/portal.html   # 必须与桌面端那份逐字节一致
-│       │   └── app/src/main/java/com/safedrop/mobile/
-│       │       ├── core/crypto/      # CryptoEngine.kt + 生成的 ProtocolConst.kt
-│       │       ├── core/network/     # 发现、HTTP 客户端、组播锁
-│       │       ├── service/          # 前台保活服务、手机侧接收服务
-│       │       └── ui/               # 雷达、扫码、分享入口、传输面板
-│       └── README.md                 # Android 端专文
+│   ├── android/
+│   │   ├── com/                      # Android 工程（Kotlin + ViewBinding，minSdk 26 / targetSdk 34）
+│   │   │   ├── app/src/main/assets/portal.html   # 必须与桌面端那份逐字节一致
+│   │   │   └── app/src/main/java/com/safedrop/mobile/
+│   │   │       ├── core/crypto/      # CryptoEngine.kt + 生成的 ProtocolConst.kt
+│   │   │       ├── core/network/     # 发现、HTTP 客户端、组播锁
+│   │   │       ├── service/          # 前台保活服务、手机侧接收服务
+│   │   │       └── ui/               # 雷达、扫码、分享入口、传输面板
+│   │   └── README.md                 # Android 端专文
+│   └── mobile/                       # Flutter + Rust 手机客户端（黑色 / 白蓝静态玻璃）
+│       ├── lib/                      # Flutter 界面：设备发现、手动连接、主题与色调
+│       ├── native/                   # Rust 库：局域网 UDP 发现，供 Flutter 通过 FFI 调用
+│       └── README.md                 # 手机客户端专文
 ├── scripts/
 │   ├── protocol.js                   # gen / check：把 protocol.json 灌进 Node 与 Kotlin 两份实现
 │   ├── gen-vectors.js                # 生成 / 校验 test/vectors/e2e-v2.json
@@ -192,7 +197,7 @@ DocumentX/
 
 ## 测试
 
-以下数字都是在 2026-09-19 于 Windows / Node 24.19.0 上跑出来的，不是从旧文档抄的。全部命令从仓库根目录执行。
+以下数字都是在 2027-01-02 于 Windows / Node 24.19.0 上跑出来的，不是从旧文档抄的。全部命令从仓库根目录执行。
 
 ### CI 会跑的（失败即红）
 
@@ -200,15 +205,17 @@ DocumentX/
 |:---|:---|:---|
 | `node scripts/protocol.js check` | 四端实现、两份 portal 副本、README 里的协议标记是否还是同一份协议 | 通过：`safedrop-e2e-v2`，5 个模板，8 个文件一致 |
 | `node scripts/gen-vectors.js --check` | 金标向量能被当前代码逐字节复现 | 通过 |
-| `node --test test/*.test.js` | 加密层 + 中继目标校验（单元，无端口无设备） | **23** 项通过 / 0 失败 |
-| `node test/e2e/encryption_e2e.js` | 起真实 hub：配对、加解密、丢块 / 重放 / 提前定稿 / 篡改拒绝、凭据泄漏、限流、手机↔手机中继、HTTPS 门户、直接执行 `portal.html` 里的浏览器加密代码（11 个小节） | **60** 项通过 / 0 失败 |
+| `node --test test/*.test.js` | 加密层 + 中继目标校验（单元，无端口无设备） | **25** 项通过 / 0 失败 |
+| `node test/e2e/encryption_e2e.js` | 起真实 hub：配对、加解密、丢块 / 重放 / 提前定稿 / 篡改拒绝、凭据泄漏、限流、手机↔手机中继、HTTPS 门户、直接执行 `portal.html` 里的浏览器加密代码（11 个小节） | **64** 项通过 / 0 失败 |
 | `node test/e2e/qr_and_security.js` | 二维码载荷格式、PIN 宽限、SSRF 目标拒绝、路径处理 | **32** 项通过 / 0 失败 |
 | `node test/e2e/multi_device_and_portal.js` | 多设备共存、门户页面与上传下载闭环 | **14** 项通过 / 0 失败 |
 | `node scripts/version-check.js` | 11 个文件里的版本字符串是否都等于 hub 的 `APP_VERSION` | **19/19** |
 | `gradle testDebugUnitTest`（Android job） | Kotlin 加密实现读同一份向量，含 5 个正例分块与 7 个必须被拒的反例 | **14** 项通过 / 0 失败 |
-| `node test/e2e/{theme_and_device_display,new_chat_and_layout_features,scrollbar_and_copy_features}.js` | 界面设计契约：主题 token 对称、禁止远程字体、禁止渐变与发光、色值债务棘轮、滚动条可读性 | **27 / 20 / 17** 项通过，2 项按原因跳过 |
+| `node test/e2e/{theme_and_device_display,new_chat_and_layout_features,scrollbar_and_copy_features}.js` | 界面设计契约：主题 token 对称、禁止远程字体、禁止渐变与发光、色值债务棘轮、滚动条可读性 | **27 / 22 / 18** 项通过（22 那条需要 8899 上有 hub 在应答，没起时按原因跳过） |
 
-合计：Node 侧 193 项断言 + 契约 / 版本两条检查，Kotlin 侧 14 项。
+合计：Node 侧 202 项断言 + 契约 / 版本两条检查，Kotlin 侧 14 项，Flutter 侧 2 项。
+
+`apps/mobile` 的 Flutter 客户端另有 `flutter test --no-pub` 覆盖手动地址校验、窄屏布局、主题与色调切换，**2 项通过**。
 
 **CI 覆盖不到的部分**：Android job 没有模拟器，所以手机**接收端**的定位写入与完成判定、CORS 逐源回显、配对限流只有"能编译"和"加密实现一致"两层保证，运行时行为完全未测；同理，前台服务、扫码、分区存储写入也只能靠手工验证。想测这些需要接真机跑 `connectedAndroidTest`，仓库里目前没有 `androidTest` 源码目录。
 
@@ -216,7 +223,7 @@ DocumentX/
 
 ### 界面契约套件（现已纳入 CI）
 
-`theme_and_device_display`（27 项）、`new_chat_and_layout_features`（20 项 + 1 skip）、`scrollbar_and_copy_features`（17 项 + 1 skip）。它们原先是对着旧样式钉死十六进制字面量的快照，界面重做后全部失效；现在改成断言**设计契约本身**：
+`theme_and_device_display`（27 项）、`new_chat_and_layout_features`（22 项，没起 hub 时 1 项按原因跳过）、`scrollbar_and_copy_features`（18 项，缺本地 APK 产物时 1 项按原因跳过）。它们原先是对着旧样式钉死十六进制字面量的快照，界面重做后全部失效；现在改成断言**设计契约本身**：
 
 - 三套主题必须定义同一组 token，任何一套缺项即红；UI 能选的主题必须与 CSS 里真的画出来的主题一一对应。
 - **任何界面文件都不许通过网络取字体或其它资源**（重做前 `index.html` 拉 Plus Jakarta Sans、`portal.html` 拉 Outfit，纯局域网环境下字体根本加载不出来，还让一个免安装页面为渲染文字去连外网）。
@@ -233,7 +240,7 @@ DocumentX/
 
 ## 下载
 
-v2.0.0 的安装包命名为 `SafeDrop-Setup-2.0.0.exe` 和 `SafeDrop-Android-2.0.0.apk`，本次仅更新源码。
+v2.1.0 的安装包命名为 `SafeDrop-Setup-2.1.0.exe`、`SafeDrop-Android-2.1.0.apk` 和 `SafeDrop-Flutter-2.1.0.apk`，仅在本地产出，未上传到 GitHub Releases。
 
 [旧版 v1.3.0 附件](https://github.com/Paper-Yuan/DocumentX/releases/tag/v1.3.0)
 
@@ -287,7 +294,7 @@ cd apps/desktop/tauri-app && npm install && npx tauri build
 
 ## 许可与命名
 
-本项目采用自定义 [MIT-NC 非商业许可](./LICENSE)，源码可见。允许非商业使用、修改和分发，须保留版权和许可声明。商业用途须事先取得权利人的书面授权。此前按 MIT 发布的版本（包括 v2.0.0）及第三方组件仍按各自原许可使用。
+本项目采用 [MIT + No Capture License（MITNC-1.1）](./LICENSE)，属于源码可见许可。允许符合条件的商业使用，须遵守完整的通知、下游传递和排除条款。参见[上游 v1.1](https://github.com/the-shop/mitnc/releases/tag/v1.1)。此前版本及第三方组件仍适用各自原许可。
 
 - **SafeDrop** — 对外品牌名
 - **DocumentX** — 仓库名与 GitHub 地址里的代号

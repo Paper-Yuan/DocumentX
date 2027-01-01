@@ -1,7 +1,7 @@
 {
   "name": "safedrop-desktop",
-  "version": "2.0.0",
-  "license": "SEE LICENSE IN ../../../LICENSE",
+  "version": "2.1.0",
+  "license": "LicenseRef-MITNC-1.1",
   "description": "SafeDrop Desktop Hub - Tauri Edition",
   "type": "module",
   "scripts": {

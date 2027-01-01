@@ -154,13 +154,15 @@ class DesktopHubClient {
         host: String,
         port: Int,
         sessionId: String,
-        proofHex: String
+        proofHex: String,
+        trustId: String? = null
     ): JsonObject? = withContext(Dispatchers.IO) {
         try {
             val url = "http://$host:$port/api/v1/handshake/verify"
             val payload = JsonObject().apply {
                 addProperty("session_id", sessionId)
                 addProperty("proof", proofHex)
+                if (trustId != null) addProperty("trust_id", trustId) else addProperty("remember", true)
             }
             val requestBody = payload.toString().toRequestBody("application/json".toMediaType())
             val request = Request.Builder().url(url).post(requestBody).build()

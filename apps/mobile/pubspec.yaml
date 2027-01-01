@@ -1,0 +1,15 @@
+name: safedrop_glass
+description: SafeDrop LAN discovery and secure portal launcher
+publish_to: none
+version: 2.1.0+7
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.2.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
