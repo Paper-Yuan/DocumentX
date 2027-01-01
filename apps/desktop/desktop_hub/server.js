@@ -27,6 +27,20 @@ const UDP_PORT = 8890;
 // and the Android versionName so the three platforms cannot drift apart.
 const APP_VERSION = '2.1.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// One icon file serves both the installer (app.ico beside the installed hub) and the browser
+// (/favicon.ico in the repository checkout), instead of shipping a second identical copy.
+const FAVICON_FILE = (() => {
+  const candidates = [
+    path.join(__dirname, 'app.ico'),
+    path.join(__dirname, '..', '..', '..', 'app.ico')
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch (_) {}
+  }
+  return null;
+})();
 const CONFIG_FILE = process.env.SAFEDROP_CONFIG
   ? path.resolve(process.env.SAFEDROP_CONFIG)
   : path.join(__dirname, 'config.json');
@@ -55,9 +69,6 @@ function saveTrust(rows) {
     return false;
   }
 }
-
-const TEMP_DIR = path.join(__dirname, 'temp_transfers');
-const PROGRESS_FILE = path.join(TEMP_DIR, 'progress.json');
 
 /**
  * Browsers only expose WebCrypto in a secure context, and plain http:// on a LAN address is
@@ -156,14 +167,23 @@ if (!fs.existsSync(DOWNLOAD_DIR)) {
   }
 }
 
+// Merge one setting into the config file so saving a field never wipes the others.
+function writeConfig(patch) {
+  let existingConfig = {};
+  try {
+    if (fs.existsSync(CONFIG_FILE)) {
+      existingConfig = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {};
+    }
+  } catch (_) {
+    existingConfig = {};
+  }
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify({ ...existingConfig, ...patch }, null, 2), 'utf8');
+}
+
 // Save device custom names to config file
 function saveDeviceNames() {
   try {
-    const existingConfig = fs.existsSync(CONFIG_FILE) 
-      ? JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) 
-      : {};
-    existingConfig.deviceNames = DEVICE_NAMES;
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(existingConfig, null, 2), 'utf8');
+    writeConfig({ deviceNames: DEVICE_NAMES });
   } catch (err) {
     console.error('Failed to save device names:', err);
   }
@@ -472,58 +492,15 @@ function upsertOrMergeDevice(data) {
   return newDev;
 }
 
-// Transfer history record store. Bounded like chatMessages below: this array is serialised into
-// every /api/v1/files/list response, so an uncapped one grows for as long as the hub runs.
-const transferHistory = [];
-const TRANSFER_HISTORY_LIMIT = 200;
-// Chat & instant transfer timeline messages store
+// Chat & instant transfer timeline messages store. Cursors are assigned by the hub so clients
+// never depend on each other's clocks to decide what is new.
 const chatMessages = [];
+let messageCursor = 0;
 
-// Transfer progress storage (memory + persistence)
-const transferProgress = new Map();
-
-// Ensure temporary directory exists
-if (!fs.existsSync(TEMP_DIR)) {
-  fs.mkdirSync(TEMP_DIR, { recursive: true });
+function nextMessageCursor() {
+  messageCursor = Math.max(Date.now(), messageCursor + 1);
+  return messageCursor;
 }
-
-// Load persisted progress on startup
-function loadPersistedProgress() {
-  try {
-    if (fs.existsSync(PROGRESS_FILE)) {
-      const data = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
-      Object.entries(data).forEach(([id, progress]) => {
-        transferProgress.set(id, progress);
-      });
-      console.log(`[SafeDrop] Loaded ${transferProgress.size} incomplete transfer progress records`);
-    }
-  } catch (error) {
-    console.error('[Progress] Load failed:', error);
-  }
-}
-
-// Persist progress to disk
-function persistProgress() {
-  try {
-    const data = Object.fromEntries(transferProgress);
-    fs.writeFileSync(PROGRESS_FILE, JSON.stringify(data, null, 2));
-  } catch (error) {
-    console.error('[Progress] Persist failed:', error);
-  }
-}
-
-// Find missing chunks
-function findMissingChunks(uploadedChunks, totalChunks) {
-  const missing = [];
-  for (let i = 0; i < totalChunks; i++) {
-    if (!uploadedChunks.includes(i)) {
-      missing.push(i);
-    }
-  }
-  return missing;
-}
-
-loadPersistedProgress();
 
 // MIME types dictionary
 const MIME_TYPES = {
@@ -789,17 +766,6 @@ function handleEncryptedChunk(ctx) {
       }
       activeTransfers.delete(key);
       const finalName = path.basename(finalPath);
-      transferHistory.unshift({
-        taskId,
-        fileName: finalName,
-        fileSize: derivedSize,
-        sender: clientIp,
-        status: 'completed',
-        path: finalPath,
-        compressed: isCompressed,
-        time: new Date().toLocaleTimeString()
-      });
-      if (transferHistory.length > TRANSFER_HISTORY_LIMIT) transferHistory.length = TRANSFER_HISTORY_LIMIT;
       console.log(`[SafeDrop] File successfully saved to vault: ${finalPath}${isCompressed ? ' (decompressed)' : ''} (decrypted)`);
       answered = true;
       jsonResponse(res, 200, {
@@ -1507,17 +1473,6 @@ function handleApi(pathname, req, res, urlObj) {
           try {
             actualSize = fs.statSync(finalPath).size;
           } catch (_) {}
-          transferHistory.unshift({
-            taskId,
-            fileName: finalName,
-            fileSize: actualSize,
-            sender: clientIp,
-            status: 'completed',
-            path: finalPath,
-            compressed: isCompressed,
-            time: new Date().toLocaleTimeString()
-          });
-          if (transferHistory.length > TRANSFER_HISTORY_LIMIT) transferHistory.length = TRANSFER_HISTORY_LIMIT;
           console.log(`[SafeDrop] File successfully saved to vault: ${finalPath}${isCompressed ? ' (decompressed)' : ''}${isEncrypted ? ' (decrypted)' : ''}`);
           respond({ file_name: finalName, file_size: actualSize });
         });
@@ -1558,7 +1513,8 @@ function handleApi(pathname, req, res, urlObj) {
         targetId,
         targetIp,
         text,
-        timestamp: body.timestamp || Date.now()
+        timestamp: body.timestamp || Date.now(),
+        cursor: nextMessageCursor()
       };
 
       chatMessages.push(msgObj);
@@ -1573,6 +1529,12 @@ function handleApi(pathname, req, res, urlObj) {
           return jsonResponse(res, 400, { error: 'Invalid or restricted relay target IP/port' });
         }
         const payload = JSON.stringify(msgObj);
+        let replied = false;
+        const reply = (body) => {
+          if (replied) return;
+          replied = true;
+          jsonResponse(res, 200, body);
+        };
         const targetReq = http.request({
           hostname: targetIp,
           port: targetPort,
@@ -1584,10 +1546,14 @@ function handleApi(pathname, req, res, urlObj) {
           },
           timeout: 5000
         }, (targetRes) => {
-          jsonResponse(res, 200, { code: 0, status: 'relayed', message: msgObj });
+          targetRes.resume();
+          reply({ code: 0, status: 'relayed', message: msgObj });
+        });
+        targetReq.on('timeout', () => {
+          targetReq.destroy(new Error('Relay timed out'));
         });
         targetReq.on('error', (e) => {
-          jsonResponse(res, 200, { code: 0, status: 'stored_local', warning: e.message, message: msgObj });
+          reply({ code: 0, status: 'stored_local', warning: e.message, message: msgObj });
         });
         targetReq.write(payload);
         targetReq.end();
@@ -1601,10 +1567,10 @@ function handleApi(pathname, req, res, urlObj) {
   // 7.2 Get messages list GET /api/v1/messages/list?since=...&peerId=...
   if (pathname === '/api/v1/messages/list' && req.method === 'GET') {
     if (!ensureAuthorized(req, res)) return;
-    const since = parseInt(urlObj.searchParams.get('since') || '0', 10);
+    const since = parseInt(urlObj.searchParams.get('since') || '0', 10) || 0;
     const peerId = urlObj.searchParams.get('peerId') || '';
     const filtered = chatMessages.filter(m => {
-      if (m.timestamp <= since) return false;
+      if ((m.cursor || 0) <= since) return false;
       if (peerId) {
         const matchSender = m.senderId === peerId || (m.senderIp && (peerId.includes(m.senderIp) || m.senderIp.includes(peerId)));
         const matchTarget = m.targetId === peerId || (m.targetIp && (peerId.includes(m.targetIp) || m.targetIp.includes(peerId)));
@@ -1616,32 +1582,26 @@ function handleApi(pathname, req, res, urlObj) {
     return;
   }
 
-  // 8. Transfer history & file vault listing GET /api/v1/files/list
+  // 8. File vault listing GET /api/v1/files/list
   if (pathname === '/api/v1/files/list' && req.method === 'GET') {
     if (!ensureAuthorized(req, res)) return;
-    fs.readdir(DOWNLOAD_DIR, (err, files) => {
-      if (err) return jsonResponse(res, 500, { error: err.message });
-      const list = [];
-      for (const f of files) {
-        if (!f.startsWith('.')) {
-          const fpath = path.join(DOWNLOAD_DIR, f);
-          try {
-            const stat = fs.statSync(fpath);
-            list.push({
-              name: f,
-              size: stat.size,
-              mtime: stat.mtime
-            });
-          } catch (_) {}
+    (async () => {
+      const entries = await fs.promises.readdir(DOWNLOAD_DIR, { withFileTypes: true });
+      const visible = entries.map(entry => entry.name).filter(name => !name.startsWith('.'));
+      const stats = await Promise.all(visible.map(async (name) => {
+        try {
+          const stat = await fs.promises.stat(path.join(DOWNLOAD_DIR, name));
+          return { name, size: stat.size, mtime: stat.mtime };
+        } catch (_) {
+          return null;
         }
-      }
+      }));
       jsonResponse(res, 200, {
         code: 0,
         downloadDir: DOWNLOAD_DIR,
-        files: list,
-        history: transferHistory
+        files: stats.filter(Boolean)
       });
-    });
+    })().catch(err => jsonResponse(res, 500, { error: err.message }));
     return;
   }
 
@@ -1709,7 +1669,7 @@ function handleApi(pathname, req, res, urlObj) {
         }
         DOWNLOAD_DIR = resolvedDir;
         try {
-          fs.writeFileSync(CONFIG_FILE, JSON.stringify({ downloadDir: DOWNLOAD_DIR }, null, 2), 'utf8');
+          writeConfig({ downloadDir: DOWNLOAD_DIR });
         } catch (_) {}
         console.log(`[SafeDrop] Vault directory updated: ${DOWNLOAD_DIR}`);
         jsonResponse(res, 200, {
@@ -1746,8 +1706,66 @@ function handleApi(pathname, req, res, urlObj) {
   jsonResponse(res, 404, { error: 'API Not Found' });
 }
 
+function etagForStat(stat) {
+  return `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+}
+
+function isNotModified(req, etag, stat) {
+  const ifNoneMatch = req && req.headers && req.headers['if-none-match'];
+  if (ifNoneMatch) {
+    return String(ifNoneMatch).split(',').map(tag => tag.trim()).some(tag =>
+      tag === '*' || tag === etag || tag === `W/${etag}`
+    );
+  }
+  const ifModifiedSince = req && req.headers && req.headers['if-modified-since'];
+  if (ifModifiedSince) {
+    const since = Date.parse(ifModifiedSince);
+    if (!Number.isNaN(since)) return Math.floor(stat.mtimeMs / 1000) * 1000 <= since;
+  }
+  return false;
+}
+
+function sendStaticFile(filePath, contentType, stat, req, res) {
+  const etag = etagForStat(stat);
+  const lastModified = stat.mtime.toUTCString();
+  if (isNotModified(req, etag, stat)) {
+    res.writeHead(304, {
+      'Cache-Control': 'no-cache',
+      'ETag': etag,
+      'Last-Modified': lastModified
+    });
+    res.end();
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': stat.size,
+    'Cache-Control': 'no-cache',
+    'ETag': etag,
+    'Last-Modified': lastModified
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
 // Static files server handler with strict directory traversal prevention and portal routing
 function handleStatic(pathname, res, req, urlObj) {
+  if (pathname === '/favicon.ico') {
+    if (!FAVICON_FILE) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    fs.stat(FAVICON_FILE, (err, stat) => {
+      if (err || !stat.isFile()) {
+        res.writeHead(404);
+        res.end('Not Found');
+        return;
+      }
+      sendStaticFile(FAVICON_FILE, MIME_TYPES['.ico'], stat, req, res);
+    });
+    return;
+  }
+
   let relativePath = pathname === '/' ? 'index.html' : pathname;
   // Remove leading slash
   relativePath = relativePath.replace(/^\/+/, '');
@@ -1788,26 +1806,20 @@ function handleStatic(pathname, res, req, urlObj) {
       // Fallback: index.html for app or portal.html for portal
       const fallbackFile = relativePath === 'portal.html' ? 'portal.html' : 'index.html';
       const indexPath = path.join(PUBLIC_DIR, fallbackFile);
-      fs.readFile(indexPath, (err2, content) => {
-        if (err2) {
+      fs.stat(indexPath, (err2, indexStat) => {
+        if (err2 || !indexStat.isFile()) {
           res.writeHead(404);
           res.end('Not Found');
-        } else {
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(content);
+          return;
         }
+        sendStaticFile(indexPath, 'text/html; charset=utf-8', indexStat, req, res);
       });
       return;
     }
 
     const ext = path.extname(resolvedFilePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Content-Length': stat.size,
-      'Cache-Control': 'no-cache'
-    });
-    fs.createReadStream(resolvedFilePath).pipe(res);
+    sendStaticFile(resolvedFilePath, contentType, stat, req, res);
   });
 }
 

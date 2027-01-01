@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Hub 请求入口现在会兜底解析异常：畸形 Host、畸形百分号路径与畸形 HTTP 帧返回 4xx JSON 而不再终止进程；金向量检查在 CRLF 检出下也会通过。
+- 桌面端热路径与低风险修复：修改下载目录时合并写回配置而不再抹掉设备自定义名，雷达光点按各设备最后活跃时间定位，消息转发补齐超时处理并排空响应体，消息游标改由 hub 单调分配（客户端时间仅用于展示），门户配对成功后才启动文件轮询，移除进度持久化死代码并异步化 `files/list`（不再返回 `history`），聊天记录每会话保留最近 200 条并在写入失败时提示，静态资源支持 ETag/Last-Modified 304 且 favicon 复用 `app.ico`。
 
 ## [2.1.0] - 2027-01-02
 

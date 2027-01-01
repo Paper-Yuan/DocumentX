@@ -105,8 +105,7 @@ class ExtractorTest
     'public/index.html',
     'public/style.css',
     'public/app.js',
-    'public/qrcode.js',
-    'public/favicon.ico'
+    'public/qrcode.js'
   ];
 
   for (const rel of requiredFiles) {

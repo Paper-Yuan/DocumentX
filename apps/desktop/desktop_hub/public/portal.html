@@ -1519,8 +1519,6 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
           location.replace(location.pathname);
         });
 
-        fetchFiles();
-        setInterval(fetchFiles, 6000);
         setInterval(updateFilesStamp, 1000);
       }
 
@@ -1676,7 +1674,7 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
             dom.authBadgeText.textContent = '已连上，可以传输';
             dom.headerStatusText.textContent = '已连接，可随时传输';
             showToast('已连上对方端');
-            fetchFiles();
+            startFilePolling();
             return true;
           }
 
@@ -2071,8 +2069,18 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
         });
       }
 
+      let filesPollTimer = null;
+
+      /** Start the vault list poll only once a session exists; before pairing it would just 401. */
+      function startFilePolling() {
+        if (!session.active) return;
+        fetchFiles();
+        if (!filesPollTimer) filesPollTimer = setInterval(fetchFiles, 6000);
+      }
+
       // 5. Fetch & render files for download
       async function fetchFiles() {
+        if (!session.active) return;
         try {
           const requestSession = session.id;
           const res = await fetch('/api/v1/files/list', { headers: withSession() });
@@ -2187,7 +2195,7 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
             dom.tabBtns.forEach(b => b.classList.toggle('active', b === btn));
             dom.sections.forEach(s => s.classList.toggle('active', s.id === targetId));
             if (targetId === 'downloadTab') {
-              fetchFiles();
+              startFilePolling();
             }
           });
         });

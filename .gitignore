@@ -52,7 +52,6 @@ package-lock.json
 
 # Generated TLS material for the local HTTPS portal (machine-specific private key)
 apps/desktop/desktop_hub/tls/
-apps/desktop/desktop_hub/temp_transfers/
 
 # Android release signing material — must never be committed
 apps/android/com/keystore.properties

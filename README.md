@@ -110,7 +110,7 @@ cd apps/android/com
 
 ### 三 · 计划中（现在代码里没有）
 
-- **断点续传**。地基有了（定位写入 + 只认认证过的块），但发送端无从知道对方已经有哪些块；`server.js` 里的 `transferProgress` / `persistProgress()` / `findMissingChunks()` 是死代码——只有启动时 `loadPersistedProgress()` 被调用，传输过程中既不写也不用。
+- **断点续传**。地基有了（定位写入 + 只认认证过的块），但发送端无从知道对方已经有哪些块，也还没有记录进度的持久化层。
 - **批量下载（TAR.GZ）**、**带时效的二维码分享链接**。
 - **手机侧 HTTPS 门户**。目前手机只监听 HTTP，所以手机当 hub 时那个网页门户打不开配对。
 - **macOS / Linux 实机验证**：Tauri 代码是跨平台的，但没人在这两个系统上跑过。
@@ -153,7 +153,6 @@ DocumentX/
 │   │   │   ├── tls_selfsigned.js     # 纯 Node 自签名证书（含 DER 编码）
 │   │   │   ├── protocol.gen.js       # 由 protocol.json 生成，别手改
 │   │   │   ├── tls/                  # 自动生成的证书与私钥（gitignore）
-│   │   │   ├── temp_transfers/       # 传输中的 .part（gitignore）
 │   │   │   └── public/
 │   │   │       ├── index.html        # 桌面 UI
 │   │   │       ├── app.js            # 队列、分块、压缩、配对弹窗

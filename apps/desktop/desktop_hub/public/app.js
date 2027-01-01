@@ -680,7 +680,7 @@
     peerHistories: (() => {
       try { return JSON.parse(localStorage.getItem('safedrop_chat_histories') || '{}'); } catch (_) { return {}; }
     })(),
-    lastMessageTimestamp: 0,
+    lastMessageCursor: 0,
     // When the discovery list last answered, for the "N 秒前更新" readout. The poller is
     // the refresh, so the user reads a timestamp instead of pressing a button.
     devicesUpdatedAt: 0,
@@ -1257,7 +1257,8 @@
     state.devices.forEach(dev => {
       let hash = 0;
       for (let i = 0; i < dev.ip.length; i++) hash = (hash * 31 + dev.ip.charCodeAt(i)) % 360;
-      const ageSeconds = state.devicesUpdatedAt ? (Date.now() - state.devicesUpdatedAt) / 1000 : 0;
+      const lastSeen = dev.lastSeen || state.devicesUpdatedAt;
+      const ageSeconds = lastSeen ? Math.max(0, (Date.now() - lastSeen) / 1000) : 0;
       const ratio = Math.min(0.86, 0.34 + Math.min(ageSeconds, 12) / 12 * 0.5);
       const radius = centre * ratio;
       const dot = document.createElement('span');
@@ -2174,10 +2175,26 @@
     });
   }
 
+  const CHAT_HISTORY_LIMIT = 200;
+  let chatHistorySaveWarned = false;
+
   function saveChatHistories() {
+    for (const peerId of Object.keys(state.peerHistories)) {
+      const history = state.peerHistories[peerId];
+      if (Array.isArray(history) && history.length > CHAT_HISTORY_LIMIT) {
+        state.peerHistories[peerId] = history.slice(-CHAT_HISTORY_LIMIT);
+      }
+    }
     try {
       localStorage.setItem('safedrop_chat_histories', JSON.stringify(state.peerHistories));
-    } catch (_) {}
+      chatHistorySaveWarned = false;
+    } catch (err) {
+      console.warn('[SafeDrop] Could not save chat histories:', err && err.message ? err.message : err);
+      if (!chatHistorySaveWarned) {
+        chatHistorySaveWarned = true;
+        showToast('聊天记录保存失败，可能是浏览器存储空间已满。', 'error');
+      }
+    }
   }
 
   function openChatForDevice(devId) {
@@ -2498,15 +2515,16 @@
 
   async function fetchMessages() {
     try {
-      const res = await fetch(apiUrl(`/api/v1/messages/list?since=${state.lastMessageTimestamp}`), { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(apiUrl(`/api/v1/messages/list?since=${state.lastMessageCursor}`), { signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       const messages = data.messages || [];
       if (messages.length === 0) return;
 
       let hasNewForActive = false;
       for (const m of messages) {
-        if (m.timestamp > state.lastMessageTimestamp) {
-          state.lastMessageTimestamp = m.timestamp;
+        const cursor = Number.isFinite(m.cursor) ? m.cursor : 0;
+        if (cursor > state.lastMessageCursor) {
+          state.lastMessageCursor = cursor;
         }
 
         const hostId = state.info?.host?.id || '';
