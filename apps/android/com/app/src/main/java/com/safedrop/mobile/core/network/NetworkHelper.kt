@@ -5,6 +5,8 @@ import android.net.wifi.WifiManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.InetSocketAddress
@@ -153,21 +155,31 @@ object NetworkHelper {
     /**
      * Concurrently probe active subnet to discover ALL SafeDrop nodes on port 8899.
      * Returns list of all responding IP addresses across the local /24 subnet.
+     *
+     * At most [maxConcurrency] connects are in flight at once: this sweep is the fallback for
+     * networks that drop UDP beacons, so it must not burst 254 sockets from the app.
      */
-    suspend fun probeAllLanNodes(context: Context, port: Int = 8899): List<String> = withContext(Dispatchers.IO) {
+    suspend fun probeAllLanNodes(
+        context: Context,
+        port: Int = 8899,
+        maxConcurrency: Int = 24
+    ): List<String> = withContext(Dispatchers.IO) {
         val localIp = getLocalWifiIpv4(context)
         if (localIp == "127.0.0.1" || !localIp.contains(".")) return@withContext emptyList()
 
         val prefix = getSubnetPrefix(localIp)
         val discoveredNodes = Collections.synchronizedList(mutableListOf<String>())
+        val permits = Semaphore(maxConcurrency.coerceIn(1, 64))
 
         coroutineScope {
             for (i in 1..254) {
                 val targetIp = "$prefix$i"
                 if (targetIp == localIp) continue
                 launch {
-                    if (testPort(targetIp, port, 120)) {
-                        discoveredNodes.add(targetIp)
+                    permits.withPermit {
+                        if (testPort(targetIp, port, 120)) {
+                            discoveredNodes.add(targetIp)
+                        }
                     }
                 }
             }

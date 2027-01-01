@@ -9,23 +9,94 @@ import 'package:flutter/services.dart';
 
 const channel = MethodChannel('safedrop/lan');
 
+typedef _DiscoverNative = Pointer<Utf8> Function();
+typedef _DiscoverDart = Pointer<Utf8> Function();
+typedef _ReleaseNative = Void Function(Pointer<Utf8>);
+typedef _ReleaseDart = void Function(Pointer<Utf8>);
+
+DynamicLibrary? _library;
+_DiscoverDart? _scan;
+_ReleaseDart? _release;
+
+void _ensureLibrary() {
+  final lib = _library ??= DynamicLibrary.open('libsafedrop_lan.so');
+  _scan ??= lib.lookupFunction<_DiscoverNative, _DiscoverDart>('discover');
+  _release ??= lib.lookupFunction<_ReleaseNative, _ReleaseDart>(
+    'release_devices',
+  );
+}
+
 Map<String, String> discover() {
-  final lib = DynamicLibrary.open('libsafedrop_lan.so');
-  final scan = lib
-      .lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
-        'discover',
-      );
-  final free = lib
-      .lookupFunction<
-        Void Function(Pointer<Utf8>),
-        void Function(Pointer<Utf8>)
-      >('release_devices');
-  final data = scan();
+  _ensureLibrary();
+  final data = _scan!();
   if (data == nullptr) throw const SocketException('UDP unavailable');
   try {
     return Map<String, String>.from(jsonDecode(data.toDartString()) as Map);
   } finally {
-    free(data);
+    _release!(data);
+  }
+}
+
+void _scanWorkerMain(SendPort ready) {
+  final requests = ReceivePort();
+  ready.send(requests.sendPort);
+  requests.listen((message) {
+    if (message is SendPort) {
+      try {
+        _ensureLibrary();
+        message.send(discover());
+      } catch (e) {
+        message.send('$e');
+      }
+    }
+  });
+}
+
+class _NativeScanner {
+  Isolate? _isolate;
+  SendPort? _worker;
+  Future<SendPort>? _starting;
+
+  Future<SendPort> _workerPort() async {
+    final worker = _worker;
+    if (worker != null) return worker;
+    final starting = _starting ??= _start();
+    try {
+      return await starting;
+    } catch (_) {
+      if (identical(_starting, starting)) _starting = null;
+      rethrow;
+    }
+  }
+
+  Future<SendPort> _start() async {
+    final ready = ReceivePort();
+    final isolate = await Isolate.spawn(_scanWorkerMain, ready.sendPort);
+    final port = await ready.first as SendPort;
+    ready.close();
+    _isolate = isolate;
+    _worker = port;
+    return port;
+  }
+
+  Future<Map<String, String>> scan() async {
+    final worker = await _workerPort();
+    final replies = ReceivePort();
+    worker.send(replies.sendPort);
+    try {
+      final result = await replies.first;
+      if (result is Map) return Map<String, String>.from(result);
+      throw SocketException(result.toString());
+    } finally {
+      replies.close();
+    }
+  }
+
+  void dispose() {
+    _worker = null;
+    _starting = null;
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
   }
 }
 
@@ -85,6 +156,7 @@ class _GlassAppState extends State<GlassApp> {
   bool busy = false;
   String? error;
   final messages = GlobalKey<ScaffoldMessengerState>();
+  final _scanner = _NativeScanner();
   @override
   void initState() {
     super.initState();
@@ -93,6 +165,7 @@ class _GlassAppState extends State<GlassApp> {
 
   @override
   void dispose() {
+    _scanner.dispose();
     input.dispose();
     super.dispose();
   }
@@ -106,7 +179,9 @@ class _GlassAppState extends State<GlassApp> {
     try {
       await channel.invokeMethod('listen');
       final fn = widget.scan;
-      peers = await Isolate.run(fn);
+      peers = fn == discover
+          ? await _scanner.scan()
+          : await Isolate.run(fn);
     } catch (_) {
       peers = {};
       error = '无法监听局域网，可手动输入电脑地址。';

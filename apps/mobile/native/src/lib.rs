@@ -30,17 +30,37 @@ fn decode(data: &[u8], ip: Ipv4Addr) -> Option<(String, String)> {
     Some((endpoint(ip, port)?, name))
 }
 
+const SCAN_TIMEOUT: Duration = Duration::from_millis(3800);
+const READ_TIMEOUT: Duration = Duration::from_millis(100);
+const IDLE_AFTER_FIRST: Duration = Duration::from_millis(400);
+
+fn scan_done(
+    start: Instant,
+    now: Instant,
+    last_new_device: Option<Instant>,
+    count: usize,
+) -> bool {
+    now.duration_since(start) >= SCAN_TIMEOUT
+        || count >= 64
+        || last_new_device
+            .map(|at| now.duration_since(at) >= IDLE_AFTER_FIRST)
+            .unwrap_or(false)
+}
+
 fn scan() -> std::io::Result<Value> {
     let sock = UdpSocket::bind("0.0.0.0:8890")?;
-    sock.set_read_timeout(Some(Duration::from_millis(300)))?;
+    sock.set_read_timeout(Some(READ_TIMEOUT))?;
     let mut devices = BTreeMap::new();
     let mut packet = [0; 2048];
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(3800) && devices.len() < 64 {
+    let mut last_new_device: Option<Instant> = None;
+    while !scan_done(start, Instant::now(), last_new_device, devices.len()) {
         match sock.recv_from(&mut packet) {
             Ok((n, SocketAddr::V4(addr))) => {
                 if let Some((url, name)) = decode(&packet[..n], *addr.ip()) {
-                    devices.insert(url, name);
+                    if devices.insert(url, name).is_none() {
+                        last_new_device = Some(Instant::now());
+                    }
                 }
             }
             Ok(_) => (),
@@ -92,4 +112,42 @@ fn beacon_contract() {
     assert!(decode(v.to_string().as_bytes(), ip).is_none());
     assert!(endpoint(Ipv4Addr::LOCALHOST, 8900).is_none());
     assert!(decode(b"bad", ip).is_none());
+}
+
+#[test]
+fn scan_returns_after_a_short_idle_once_a_device_is_seen() {
+    let start = Instant::now();
+    assert!(!scan_done(start, start, None, 0));
+    assert!(!scan_done(
+        start,
+        start + Duration::from_millis(3799),
+        None,
+        0
+    ));
+    assert!(scan_done(
+        start,
+        start + Duration::from_millis(3800),
+        None,
+        0
+    ));
+
+    let first = start + Duration::from_millis(1000);
+    assert!(!scan_done(
+        start,
+        first + Duration::from_millis(399),
+        Some(first),
+        1
+    ));
+    assert!(scan_done(
+        start,
+        first + IDLE_AFTER_FIRST,
+        Some(first),
+        1
+    ));
+    assert!(scan_done(
+        start,
+        first + Duration::from_millis(10),
+        Some(first),
+        64
+    ));
 }

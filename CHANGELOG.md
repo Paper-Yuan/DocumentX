@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Android 端接收文件列表的目录刷新移到 IO 线程且列表未变时不再通知 adapter；局域网 TCP 兜底扫描限制为 24 并发，只在首次启动、手动刷新（点按雷达卡片）或网络变化时执行并在 `onPause` 取消；Flutter 扫描在收到首台设备后再等 400ms 空闲即返回（仍以 3.8s 为上限），并复用已打开的发现库句柄。
+
 ### Fixed
 
 - Hub 请求入口现在会兜底解析异常：畸形 Host、畸形百分号路径与畸形 HTTP 帧返回 4xx JSON 而不再终止进程；金向量检查在 CRLF 检出下也会通过。

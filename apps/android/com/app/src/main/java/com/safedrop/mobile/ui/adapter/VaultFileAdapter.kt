@@ -29,6 +29,7 @@ class VaultFileAdapter(
     }
 
     fun updateFiles(newFiles: List<VaultFileItem>) {
+        if (files == newFiles) return
         files.clear()
         files.addAll(newFiles)
         notifyDataSetChanged()

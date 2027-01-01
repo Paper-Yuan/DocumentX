@@ -7,6 +7,8 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -164,6 +166,13 @@ class MainActivity : AppCompatActivity() {
     /** Pollers that only run while the screen is up. */
     private var vaultRefreshJob: Job? = null
     private var myPairingRefreshJob: Job? = null
+    private var vaultRefreshInFlight = false
+    private var lanScanJob: Job? = null
+    private var lanScanSubnet: String? = null
+    private var observedNetwork: Network? = null
+    private var hasObservedNetwork = false
+    private var isScreenResumed = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var cryptoExpanded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -191,6 +200,7 @@ class MainActivity : AppCompatActivity() {
 
         initViews()
         initServices()
+        registerNetworkCallback()
         applyThemeMode(currentThemeMode)
         handleIncomingSharedUris(intent)
         if (intent.action == Intent.ACTION_MAIN && !savedHost.isNullOrBlank()) {
@@ -218,6 +228,11 @@ class MainActivity : AppCompatActivity() {
         // 2. Pairing sheet
         binding.btnInputPin.setOnClickListener {
             showPinPairingDialog(connectedHost, connectedPort)
+        }
+
+        // Manual LAN refresh: tapping the radar card re-runs the fallback sweep on demand.
+        binding.cardRadar.setOnClickListener {
+            scanAndRefreshLanTopology(force = true)
         }
 
         binding.btnForgetDevices.setOnClickListener {
@@ -574,10 +589,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshVaultFiles() {
-        val files = storageHelper.getVaultFiles()
-        vaultFileAdapter.updateFiles(files)
-        binding.tvEmptyVaultFiles.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
-        binding.rvVaultFiles.visibility = if (files.isEmpty()) View.GONE else View.VISIBLE
+        lifecycleScope.launch { loadVaultFiles() }
+    }
+
+    /**
+     * Directory stat runs off the main thread; the adapter is only notified when the list changed.
+     */
+    private suspend fun loadVaultFiles() {
+        if (vaultRefreshInFlight) return
+        vaultRefreshInFlight = true
+        try {
+            val files = withContext(Dispatchers.IO) { storageHelper.getVaultFiles() }
+            if (isFinishing || isDestroyed) return
+            vaultFileAdapter.updateFiles(files)
+            val empty = files.isEmpty()
+            binding.tvEmptyVaultFiles.visibility = if (empty) View.VISIBLE else View.GONE
+            binding.rvVaultFiles.visibility = if (empty) View.GONE else View.VISIBLE
+        } finally {
+            vaultRefreshInFlight = false
+        }
     }
 
     private fun updateTransferEmptyState() {
@@ -937,6 +967,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isScreenResumed = true
         multicastLockHelper.acquire()
 
         val localIp = NetworkHelper.getLocalWifiIpv4(this)
@@ -952,7 +983,7 @@ class MainActivity : AppCompatActivity() {
         vaultRefreshJob?.cancel()
         vaultRefreshJob = lifecycleScope.launch {
             while (true) {
-                refreshVaultFiles()
+                loadVaultFiles()
                 delay(VAULT_POLL_MS)
             }
         }
@@ -1043,8 +1074,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        isScreenResumed = false
         vaultRefreshJob?.cancel()
         vaultRefreshJob = null
+        lanScanJob?.cancel()
+        lanScanJob = null
         stopPairingPeerPolling()
     }
 
@@ -1055,6 +1089,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        unregisterNetworkCallback()
+        lanScanJob?.cancel()
+        lanScanJob = null
         myPairingRefreshJob?.cancel()
         pairingDialog?.dismiss()
         pairingDialog = null
@@ -1063,20 +1100,80 @@ class MainActivity : AppCompatActivity() {
         udpDiscoveryHelper?.stop()
     }
 
-    /**
-     * Concurrent LAN scan discovering all online devices (PC Desktop Hubs & Android peers)
-     * All devices appear in topology without forcing immediate connection!
-     */
-    private fun scanAndRefreshLanTopology() {
-        lifecycleScope.launch {
-            val localIp = NetworkHelper.getLocalWifiIpv4(this@MainActivity)
-            if (localIp == "127.0.0.1") {
-                binding.tvRadarStatus.setText(R.string.radar_no_network)
-                updateDeviceListUI()
-                return@launch
+    private fun registerNetworkCallback() {
+        if (networkCallback != null) return
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread { onNetworkAvailable(network) }
             }
 
-            val subnet = NetworkHelper.getSubnetPrefix(localIp)
+            override fun onLost(network: Network) {
+                runOnUiThread { onNetworkLost(network) }
+            }
+        }
+        try {
+            connectivity.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (e: Exception) {
+            Log.w(TAG, "Network callback unavailable: " + e.message)
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.d(TAG, "Network callback already gone: " + e.message)
+        }
+    }
+
+    private fun onNetworkAvailable(network: Network) {
+        val firstObservation = !hasObservedNetwork
+        hasObservedNetwork = true
+        val changed = observedNetwork != network
+        observedNetwork = network
+        if (firstObservation) {
+            if (isScreenResumed && lanScanSubnet == null) scanAndRefreshLanTopology()
+            return
+        }
+        if (!changed) return
+        lanScanSubnet = null
+        if (isScreenResumed) scanAndRefreshLanTopology(force = true)
+    }
+
+    private fun onNetworkLost(network: Network) {
+        if (observedNetwork != network) return
+        observedNetwork = null
+        lanScanSubnet = null
+        lanScanJob?.cancel()
+        lanScanJob = null
+    }
+
+    /**
+     * Concurrent LAN scan discovering all online devices (PC Desktop Hubs & Android peers).
+     *
+     * UDP 8890 discovery is the primary path; this sweep is the fallback for networks that drop
+     * beacons, so it only runs on first launch, on a network change, or when the radar card is
+     * tapped, and its job is cancelled as soon as the screen pauses.
+     */
+    private fun scanAndRefreshLanTopology(force: Boolean = false) {
+        val localIp = NetworkHelper.getLocalWifiIpv4(this)
+        if (localIp == "127.0.0.1") {
+            lanScanSubnet = null
+            binding.tvRadarStatus.setText(R.string.radar_no_network)
+            updateDeviceListUI()
+            return
+        }
+
+        val subnet = NetworkHelper.getSubnetPrefix(localIp)
+        if (!force && subnet == lanScanSubnet) return
+
+        lanScanSubnet = subnet
+        lanScanJob?.cancel()
+        lanScanJob = lifecycleScope.launch {
             binding.tvRadarStatus.text = getString(R.string.radar_scanning_subnet, subnet)
 
             val activeIps = withContext(Dispatchers.IO) {
