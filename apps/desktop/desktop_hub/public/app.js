@@ -1185,7 +1185,7 @@
     const hintText = document.getElementById('radarHintText');
     if (hintText) {
       hintText.textContent = state.devices.length === 0
-        ? '把另一台设备连到同一个 Wi-Fi，或在它上面打开配对码，它就会出现在这里。'
+        ? '在同一 Wi-Fi 下打开另一台设备上的 SafeDrop。'
         : '点一台设备选中它，然后选文件；没选设备时文件存到本机。';
     }
 
@@ -1193,7 +1193,7 @@
       dom.devicesGrid.innerHTML = `
         <div class="empty-state" style="grid-column: 1/-1;">
           <p>还没有别的设备出现</p>
-          <span>把另一台设备连到同一个 Wi-Fi，或在它上面打开配对码。设备互相找不到时，用右上角的配对码扫码直连。</span>
+          <span>也可以用另一台设备扫描本机配对码直连。</span>
           <button class="btn btn-secondary btn-sm" data-action="show-my-code">显示我的配对码</button>
         </div>
       `;

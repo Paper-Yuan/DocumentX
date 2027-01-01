@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Updated discovery and file selection layouts and added mobile chat navigation.
+- Changed project licensing to custom MIT-NC for subsequent versions.
+
 ## [2.0.0] - 2027-01-02
 
 ### Changed

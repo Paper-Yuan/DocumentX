@@ -3,7 +3,15 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def licenseAssets = tasks.register('copySafeDropLicense', Sync) {
+    from rootProject.file('../../../LICENSE')
+    into layout.buildDirectory.dir('generated/safedropLicense')
+}
+
+preBuild.dependsOn(licenseAssets)
+
 android {
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/safedropLicense'))
     namespace 'com.safedrop.mobile'
     compileSdk 34
 

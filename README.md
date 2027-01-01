@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/github/v/release/Paper-Yuan/DocumentX?label=version" alt="Latest release: v1.3.0">
   </a>
   <a href="https://github.com/Paper-Yuan/DocumentX/blob/main/LICENSE">
-    <img src="https://img.shields.io/github/license/Paper-Yuan/DocumentX" alt="License: MIT">
+    <img src="https://img.shields.io/badge/license-MIT--NC-blue" alt="License: MIT-NC">
   </a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%20%7C%20Web-blue" alt="Platforms">
 </p>
@@ -287,7 +287,7 @@ cd apps/desktop/tauri-app && npm install && npx tauri build
 
 ## 许可与命名
 
-MIT，见 [LICENSE](./LICENSE)。
+本项目采用自定义 [MIT-NC 非商业许可](./LICENSE)，源码可见。允许非商业使用、修改和分发，须保留版权和许可声明。商业用途须事先取得权利人的书面授权。此前按 MIT 发布的版本（包括 v2.0.0）及第三方组件仍按各自原许可使用。
 
 - **SafeDrop** — 对外品牌名
 - **DocumentX** — 仓库名与 GitHub 地址里的代号

@@ -3399,3 +3399,68 @@ body.light-theme .chat-bubble.incoming .chat-bubble-content {
     animation-duration: 0.001ms;
   }
 }
+
+/* Discovery and transfer controls */
+.main-content { min-width: 0; }
+.radar-readout-heading .eyebrow {
+  color: var(--text-main);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: normal;
+}
+.radar-status-bar { font-size: 14px; }
+.radar-readout { gap: 10px; }
+.radar-readout .drop-desc, .drop-text-group .drop-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: none;
+}
+.discovery-hub-card {
+  --radar-line: color-mix(in srgb, var(--state-ready) 36%, transparent);
+  --radar-sweep: color-mix(in srgb, var(--state-ready) 28%, transparent);
+}
+.radar-dial { background: var(--state-ready-bg); }
+.drop-title { font-size: 16px; }
+.drop-action-btn { min-height: 40px; padding-inline: 22px; }
+#devicesGrid .empty-state { padding: 20px 14px; }
+#devicesGrid .empty-state .btn { min-height: 36px; }
+@media (min-width: 681px) {
+  .drop-zone-content { flex-direction: row; gap: 16px; text-align: left; }
+  .drop-icon-wrap { flex: none; width: 42px; height: 42px; }
+  .drop-text-group { flex: 1; }
+  .drop-title { margin-bottom: 4px; }
+  .drop-action-btn { margin: 0; }
+}
+@media (min-width: 681px) and (max-width: 900px) {
+  .desktop-sidebar { width: 158px; }
+  .main-content { padding-inline: 14px; }
+}
+@media (max-width: 680px) {
+  .mobile-bottom-nav { height: calc(60px + env(safe-area-inset-bottom, 0px)); }
+  .bottom-nav-item { font-size: 12px; gap: 4px; }
+  .bottom-nav-item.active::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 32px;
+    height: 3px;
+    background: currentColor;
+  }
+  .discovery-hub-card { padding: 12px; gap: 10px; }
+  .radar-instrument { flex-direction: row; width: 100%; gap: 12px; }
+  .radar-dial, .radar-blips, .beacon-stage {
+    transform-origin: top left;
+    transform: scale(.54);
+    left: 0;
+  }
+  .radar-dial { flex: none; margin: 0 -68px -68px 0; }
+  .radar-identity { align-items: flex-start; min-width: 0; }
+  .hub-title, .hub-ip-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .drop-action-btn { width: 100%; }
+  .drop-icon-wrap { display: none; }
+  .theme-seg-btn { min-height: 32px; padding-inline: 7px; }
+}
+@media (max-width: 380px) {
+  .theme-seg-btn span { display: none; }
+  .theme-seg-btn { width: 34px; justify-content: center; }
+}

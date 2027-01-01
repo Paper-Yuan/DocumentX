@@ -82,6 +82,7 @@ try {
   fs.copyFileSync(path.join(ROOT_DIR, 'app.ico'), path.join(TEMP_DIR, 'app.ico'));
 
   // Every backend module, discovered rather than listed, so a new one cannot be forgotten.
+  fs.copyFileSync(path.join(ROOT_DIR, 'LICENSE'), path.join(TEMP_DIR, 'LICENSE'));
   const backendModules = payloadCheck.backendModulesOf(HUB_DIR);
   for (const moduleName of backendModules) {
     fs.copyFileSync(path.join(HUB_DIR, moduleName), path.join(TEMP_DIR, moduleName));
