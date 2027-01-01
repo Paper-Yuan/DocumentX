@@ -26,6 +26,58 @@ function extract(source, pattern, label) {
   return match[0];
 }
 
+function loadPortalDownload(sandbox) {
+  const source = extract(portalSource, /async function downloadFile\(name\) \{[\s\S]*?\n      \}/, 'portal downloadFile');
+  return vm.runInNewContext('(' + source + ')', sandbox);
+}
+
+function makeDownloadSandbox(overrides = {}) {
+  const calls = {
+    fetch: [],
+    toasts: [],
+    picker: [],
+    created: [],
+    clicked: [],
+    removed: [],
+    appended: [],
+    revoked: [],
+    timers: [],
+    anchors: 0,
+    blobs: 0,
+    pinModals: []
+  };
+  const sandbox = {
+    session: { active: true },
+    withSession: (headers = {}) => Object.assign(headers, { 'X-Session-Id': 'session-1' }),
+    showPinModal: (...args) => calls.pinModals.push(args),
+    showToast: (msg) => calls.toasts.push(msg),
+    URL: {
+      createObjectURL: (blob) => { calls.blobs++; calls.created.push(blob); return 'blob:mock'; },
+      revokeObjectURL: (url) => calls.revoked.push(url)
+    },
+    document: {
+      createElement: () => {
+        calls.anchors++;
+        const el = {
+          href: '',
+          download: '',
+          click() { calls.clicked.push({ href: el.href, download: el.download }); },
+          remove() { calls.removed.push(true); }
+        };
+        return el;
+      },
+      body: { appendChild: (el) => calls.appended.push(el) }
+    },
+    setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return 1; },
+    fetch: async (url, opts) => {
+      calls.fetch.push({ url, opts });
+      return { ok: true, status: 200, blob: async () => ({ bytes: 'stub' }), body: null };
+    },
+    ...overrides
+  };
+  return { sandbox, calls };
+}
+
 function makeTextElement(initial = '') {
   let text = String(initial);
   let writes = 0;
@@ -452,4 +504,213 @@ test('portal transfer rows update progress in place instead of rebuilding innerH
   assert.equal(row.elements['.task-status-badge'].textContent, '50%');
   assert.match(row.elements['.task-foot-left'].textContent, /50 B/);
   assert.equal(row.elements['.task-speed-text'].textContent, '1 MB/s');
+});
+
+test('portal download falls back to a blob link when File System Access is unavailable', async () => {
+  const name = 'big file.bin';
+  const blob = { size: 5 };
+  const { sandbox, calls } = makeDownloadSandbox();
+  sandbox.fetch = async (url, opts) => {
+    calls.fetch.push({ url, opts });
+    return { ok: true, status: 200, blob: async () => blob, body: null };
+  };
+  const downloadFile = loadPortalDownload(sandbox);
+
+  await downloadFile(name);
+
+  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.fetch[0].url, `/api/v1/files/download/${encodeURIComponent(name)}`);
+  assert.equal(calls.fetch[0].opts.headers['X-Session-Id'], 'session-1');
+  assert.deepEqual(calls.created, [blob]);
+  assert.equal(calls.appended.length, 1);
+  assert.deepEqual(calls.clicked, [{ href: 'blob:mock', download: name }]);
+  assert.equal(calls.removed.length, 1);
+  assert.equal(calls.timers.length, 1);
+  assert.equal(calls.timers[0].ms, 10000);
+  calls.timers[0].fn();
+  assert.deepEqual(calls.revoked, ['blob:mock']);
+  assert.deepEqual(calls.toasts, [`开始保存 ${name}`]);
+  assert.deepEqual(calls.pinModals, []);
+});
+
+test('portal download exits quietly when the save picker is cancelled', async () => {
+  const { sandbox, calls } = makeDownloadSandbox({
+    showSaveFilePicker: async (options) => {
+      calls.picker.push(options);
+      const err = new Error('cancelled');
+      err.name = 'AbortError';
+      throw err;
+    },
+    fetch: async () => {
+      calls.fetch.push('unexpected');
+      throw new Error('fetch must not start after cancel');
+    }
+  });
+  const downloadFile = loadPortalDownload(sandbox);
+
+  await downloadFile('cancel.bin');
+
+  assert.equal(calls.picker.length, 1);
+  assert.equal(calls.picker[0].suggestedName, 'cancel.bin');
+  assert.equal(calls.fetch.length, 0, 'cancelling must not start the download');
+  assert.deepEqual(calls.toasts, [], 'cancelling must not show an error toast');
+  assert.equal(calls.anchors, 0);
+  assert.equal(calls.blobs, 0);
+  assert.equal(calls.timers.length, 0);
+});
+
+test('portal download streams through the picked file handle instead of buffering a blob', async () => {
+  const order = [];
+  const writable = {
+    chunks: [],
+    closed: false,
+    aborted: false,
+    async write(chunk) { this.chunks.push(chunk); },
+    async close() { this.closed = true; },
+    async abort() { this.aborted = true; }
+  };
+  const { sandbox, calls } = makeDownloadSandbox({
+    showSaveFilePicker: async (options) => {
+      order.push('picker');
+      calls.picker.push(options);
+      return { createWritable: async () => { order.push('createWritable'); return writable; } };
+    },
+    fetch: async () => {
+      order.push('fetch');
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => { throw new Error('streaming path must not read a blob'); },
+        body: {
+          pipeTo: async (dest) => {
+            order.push('pipeTo');
+            await dest.write('chunk-1');
+            await dest.write('chunk-2');
+            await dest.close();
+          }
+        }
+      };
+    }
+  });
+  const downloadFile = loadPortalDownload(sandbox);
+
+  await downloadFile('movie.mkv');
+
+  assert.equal(calls.picker.length, 1);
+  assert.equal(calls.picker[0].suggestedName, 'movie.mkv');
+  assert.deepEqual(order, ['picker', 'fetch', 'createWritable', 'pipeTo']);
+  assert.deepEqual(writable.chunks, ['chunk-1', 'chunk-2']);
+  assert.equal(writable.closed, true);
+  assert.equal(writable.aborted, false);
+  assert.equal(calls.blobs, 0);
+  assert.equal(calls.anchors, 0);
+  assert.deepEqual(calls.toasts, ['开始保存 movie.mkv']);
+});
+
+test('portal download aborts the writable and reports failure when streaming breaks', async () => {
+  const writable = {
+    aborted: 0,
+    async abort() { this.aborted++; }
+  };
+  const { sandbox, calls } = makeDownloadSandbox({
+    showSaveFilePicker: async () => ({ createWritable: async () => writable }),
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      blob: async () => { throw new Error('streaming path must not read a blob'); },
+      body: {
+        pipeTo: async () => {
+          const err = new Error('disk full');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+      }
+    })
+  });
+  const downloadFile = loadPortalDownload(sandbox);
+
+  await downloadFile('fail.bin');
+
+  assert.equal(writable.aborted, 1);
+  assert.equal(calls.blobs, 0);
+  assert.equal(calls.anchors, 0);
+  assert.deepEqual(calls.toasts, ['这个文件没取下来，再试一次']);
+});
+
+test('portal download stays quiet when the save stream is aborted', async () => {
+  const writable = {
+    aborted: 0,
+    async abort() { this.aborted++; }
+  };
+  const { sandbox, calls } = makeDownloadSandbox({
+    showSaveFilePicker: async () => ({ createWritable: async () => writable }),
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      body: {
+        pipeTo: async () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+      }
+    })
+  });
+  const downloadFile = loadPortalDownload(sandbox);
+
+  await downloadFile('aborted.bin');
+
+  assert.equal(writable.aborted, 1);
+  assert.deepEqual(calls.toasts, []);
+  assert.equal(calls.anchors, 0);
+});
+
+test('portal download falls back to blob when the save picker fails for another reason', async () => {
+  const { sandbox, calls } = makeDownloadSandbox({
+    showSaveFilePicker: async (options) => {
+      calls.picker.push(options);
+      const err = new Error('no user activation');
+      err.name = 'SecurityError';
+      throw err;
+    }
+  });
+  const downloadFile = loadPortalDownload(sandbox);
+
+  await downloadFile('fallback.txt');
+
+  assert.equal(calls.picker.length, 1);
+  assert.equal(calls.picker[0].suggestedName, 'fallback.txt');
+  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.blobs, 1);
+  assert.deepEqual(calls.clicked, [{ href: 'blob:mock', download: 'fallback.txt' }]);
+  assert.deepEqual(calls.toasts, ['开始保存 fallback.txt']);
+});
+
+test('portal download keeps the session gate and HTTP error handling', async () => {
+  const inactive = makeDownloadSandbox({ session: { active: false } });
+  const inactiveDownload = loadPortalDownload(inactive.sandbox);
+  await inactiveDownload('gated.bin');
+  assert.equal(inactive.calls.pinModals.length, 1);
+  assert.match(inactive.calls.pinModals[0][0], /先输入配对码/);
+  assert.equal(inactive.calls.fetch.length, 0);
+  assert.deepEqual(inactive.calls.toasts, []);
+
+  let createWritableCalls = 0;
+  const failing = makeDownloadSandbox({
+    showSaveFilePicker: async () => ({
+      createWritable: async () => { createWritableCalls++; throw new Error('should not write'); }
+    }),
+    fetch: async (url, opts) => {
+      failing.calls.fetch.push({ url, opts });
+      return { ok: false, status: 404, blob: async () => ({}) };
+    }
+  });
+  const failingDownload = loadPortalDownload(failing.sandbox);
+  await failingDownload('missing.bin');
+  assert.equal(failing.calls.fetch.length, 1);
+  assert.equal(failing.calls.fetch[0].opts.headers['X-Session-Id'], 'session-1');
+  assert.equal(createWritableCalls, 0);
+  assert.equal(failing.calls.blobs, 0);
+  assert.equal(failing.calls.anchors, 0);
+  assert.deepEqual(failing.calls.toasts, ['这个文件没取下来，再试一次']);
 });

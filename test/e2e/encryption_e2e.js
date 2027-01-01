@@ -982,6 +982,60 @@ async function main() {
     assert.ok(stored.equals(fileBytes), `stored ${stored.length} bytes differ from the 1320 sent`);
   });
 
+  // The portal's download button has to keep working in browsers without the File System
+  // Access API: lift the real downloadFile() out of portal.html and run its blob fallback
+  // against the hub with the portal session header.
+  const downloadStart = portalSource.indexOf('async function downloadFile(name) {');
+  const downloadEnd = portalSource.indexOf('\n      }', downloadStart);
+  check('the portal download block can be located in portal.html', () => {
+    assert.ok(downloadStart > 0 && downloadEnd > downloadStart, 'downloadFile not found - did portal.html change shape?');
+  });
+  const downloadSource = portalSource.slice(downloadStart, downloadEnd + '\n      }'.length);
+  const downloadToasts = [];
+  const downloadClicks = [];
+  let downloadedBlob = null;
+  const downloadFile = new Function(
+    'session', 'withSession', 'showPinModal', 'showToast', 'setTimeout', 'URL', 'document', 'fetch',
+    `${downloadSource}\nreturn downloadFile;`
+  )(
+    { active: true },
+    (headers = {}) => Object.assign(headers, { 'X-Session-Id': portalSession.id }),
+    () => { throw new Error('session gate should not trigger'); },
+    (msg) => downloadToasts.push(msg),
+    () => 0,
+    {
+      createObjectURL: (blob) => { downloadedBlob = blob; return 'blob:portal-test'; },
+      revokeObjectURL: () => {}
+    },
+    {
+      createElement: () => ({
+        href: '',
+        download: '',
+        click() { downloadClicks.push({ href: this.href, download: this.download }); },
+        remove() {}
+      }),
+      body: { appendChild: () => {} }
+    },
+    async (url, opts) => {
+      const res = await request('GET', url, {
+        host: LOOPBACK, tls: true, port: TLS_PORT, headers: (opts && opts.headers) || {}
+      });
+      return {
+        ok: res.status >= 200 && res.status < 300,
+        status: res.status,
+        blob: async () => res.body
+      };
+    }
+  );
+  await downloadFile('from_portal.bin');
+  check('the portal download fallback still fetches the vault file through the session', () => {
+    assert.deepStrictEqual(downloadToasts, ['开始保存 from_portal.bin']);
+    assert.strictEqual(downloadClicks.length, 1);
+    assert.strictEqual(downloadClicks[0].download, 'from_portal.bin');
+    assert.strictEqual(downloadClicks[0].href, 'blob:portal-test');
+    assert.ok(downloadedBlob && downloadedBlob.equals(fileBytes), 'downloaded blob differs from the uploaded file');
+  });
+
   // Every rule above is asserted one request at a time. The receiver's guarantees are made across
   // requests, so they also have to hold when two of them are in flight together - which is what a
   // client that retries after a dropped response actually does.

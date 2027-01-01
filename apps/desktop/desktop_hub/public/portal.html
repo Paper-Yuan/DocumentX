@@ -2210,12 +2210,32 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
           showPinModal('先输入配对码。', '对方端要求先配对，才允许取文件。');
           return;
         }
+        let handle = null;
+        if (typeof showSaveFilePicker === 'function') {
+          try {
+            handle = await showSaveFilePicker({ suggestedName: name });
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
         try {
           const res = await fetch(`/api/v1/files/download/${encodeURIComponent(name)}`, {
             headers: withSession()
           });
           if (!res.ok) {
             throw new Error(`HTTP ${res.status}`);
+          }
+          if (handle) {
+            if (!res.body) throw new Error('stream unavailable');
+            const writable = await handle.createWritable();
+            try {
+              await res.body.pipeTo(writable);
+            } catch (err) {
+              try { await writable.abort(); } catch (_) {}
+              throw err;
+            }
+            showToast(`开始保存 ${name}`);
+            return;
           }
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
@@ -2228,6 +2248,7 @@ body:is(.dark-theme)[data-tone]:not([data-tone="default"]) {
           setTimeout(() => URL.revokeObjectURL(url), 10000);
           showToast(`开始保存 ${name}`);
         } catch (err) {
+          if (err && err.name === 'AbortError') return;
           showToast('这个文件没取下来，再试一次');
         }
       }
