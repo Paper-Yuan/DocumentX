@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2027-01-02
+
 ### Changed
 
 - Android 门户资产改为构建期生成：`apps/android/com/app/build.gradle` 新增 `copySafeDropPortal` 任务，在 `preBuild` 之前用纯 Gradle 把桌面端 `public/portal.html` 复制到 `app/src/main/assets/portal.html`，仓库不再提交第二份副本；`scripts/protocol.js check` 改为校验 Gradle 连线、`.gitignore` 与本机已生成副本是否与源文件一致。

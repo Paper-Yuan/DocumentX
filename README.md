@@ -35,7 +35,7 @@ SafeDrop 是一个局域网文件互传工具，三个端：
 
 **不适合**：跨网络或公网传输（做不到，代码里没有中继服务）；需要强身份认证的场合（配对码只有 6 位数字，见「安全边界」）；把 hub 长期开着暴露在你不控制的网络里。
 
-**当前源码版本 v2.1.0**，桌面端与 Android 端请一起升级。
+**当前源码版本 v2.1.1**，桌面端与 Android 端请一起升级。
 
 **发布状态**：v1.3.0 是唯一带安装包的 release，而它说的是 `safedrop-e2e-v1`，与当前 `main`（v2）**不互通**——`git show v1.3.0:computer-design/desktop_hub/crypto_protocol.js` 里就是这个常量。要用当前协议的完整行为，请从源码跑。
 
@@ -56,7 +56,7 @@ node apps/desktop/desktop_hub/server.js
 
 ```bash
 # 2) 验证传输加密真的在工作：它自己起一个 hub，端口按进程号算（17000+），不占 8899
-node test/e2e/encryption_e2e.js          # 64 项断言，实测全部通过
+node test/e2e/encryption_e2e.js          # 66 项断言，实测全部通过
 ```
 
 ```bash
@@ -204,15 +204,16 @@ DocumentX/
 |:---|:---|:---|
 | `node scripts/protocol.js check` | 四端实现、两份 portal 副本、README 里的协议标记是否还是同一份协议 | 通过：`safedrop-e2e-v2`，5 个模板，8 个文件一致 |
 | `node scripts/gen-vectors.js --check` | 金标向量能被当前代码逐字节复现 | 通过 |
-| `node --test test/*.test.js` | 加密层 + 中继目标校验（单元，无端口无设备） | **25** 项通过 / 0 失败 |
-| `node test/e2e/encryption_e2e.js` | 起真实 hub：配对、加解密、丢块 / 重放 / 提前定稿 / 篡改拒绝、凭据泄漏、限流、手机↔手机中继、HTTPS 门户、直接执行 `portal.html` 里的浏览器加密代码（11 个小节） | **64** 项通过 / 0 失败 |
+| `node --test test/*.test.js` | 加密层 + 中继目标校验 + 桌面端热路径与轮询/渲染签名（单元，无端口无设备） | **53** 项通过 / 0 失败 |
+| `node test/e2e/encryption_e2e.js` | 起真实 hub：配对、加解密、丢块 / 重放 / 提前定稿 / 篡改拒绝、凭据泄漏、限流、手机↔手机中继、HTTPS 门户、直接执行 `portal.html` 里的浏览器加密代码（11 个小节） | **66** 项通过 / 0 失败 |
 | `node test/e2e/qr_and_security.js` | 二维码载荷格式、PIN 宽限、SSRF 目标拒绝、路径处理 | **32** 项通过 / 0 失败 |
 | `node test/e2e/multi_device_and_portal.js` | 多设备共存、门户页面与上传下载闭环 | **14** 项通过 / 0 失败 |
+| `node test/e2e/malformed_requests.js` | 畸形 Host / 百分号路径 / HTTP 帧返回 4xx JSON 而不终止进程 | **5** 项通过 / 0 失败 |
 | `node scripts/version-check.js` | 11 个文件里的版本字符串是否都等于 hub 的 `APP_VERSION` | **19/19** |
 | `gradle testDebugUnitTest`（Android job） | Kotlin 加密实现读同一份向量，含 5 个正例分块与 7 个必须被拒的反例 | **14** 项通过 / 0 失败 |
 | `node test/e2e/{theme_and_device_display,new_chat_and_layout_features,scrollbar_and_copy_features}.js` | 界面设计契约：主题 token 对称、禁止远程字体、禁止渐变与发光、色值债务棘轮、滚动条可读性 | **27 / 22 / 18** 项通过（22 那条需要 8899 上有 hub 在应答，没起时按原因跳过） |
 
-合计：Node 侧 202 项断言 + 契约 / 版本两条检查，Kotlin 侧 14 项，Flutter 侧 2 项。
+合计：Node 侧 237 项断言 + 契约 / 版本两条检查，Kotlin 侧 14 项，Flutter 侧 2 项。
 
 `apps/mobile` 的 Flutter 客户端另有 `flutter test --no-pub` 覆盖手动地址校验、窄屏布局、主题与色调切换，**2 项通过**。
 
@@ -239,7 +240,7 @@ DocumentX/
 
 ## 下载
 
-v2.1.0 的安装包命名为 `SafeDrop-Setup-2.1.0.exe`、`SafeDrop-Android-2.1.0.apk` 和 `SafeDrop-Flutter-2.1.0.apk`，仅在本地产出，未上传到 GitHub Releases。
+v2.1.1 的安装包命名为 `SafeDrop-Setup-2.1.1.exe`、`SafeDrop-Android-2.1.1.apk` 和 `SafeDrop-Flutter-2.1.1.apk`，仅在本地产出，未上传到 GitHub Releases。
 
 [旧版 v1.3.0 附件](https://github.com/Paper-Yuan/DocumentX/releases/tag/v1.3.0)
 

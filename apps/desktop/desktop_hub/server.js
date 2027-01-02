@@ -25,7 +25,7 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT) : 8899;
 const UDP_PORT = 8890;
 // Single source of truth for the reported version, kept in step with tauri-app/package.json
 // and the Android versionName so the three platforms cannot drift apart.
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 // One icon file serves both the installer (app.ico beside the installed hub) and the browser
 // (/favicon.ico in the repository checkout), instead of shipping a second identical copy.

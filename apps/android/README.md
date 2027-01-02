@@ -6,7 +6,7 @@ Android 客户端，作为桌面端 hub 的接入方：发现电脑、扫码或�
 
 ## 一、 交付产物
 
-当前源码 v2.1.0 使用 `safedrop-e2e-v2`，请搭配同版本桌面端。下方旧版安装包与当前源码不互通。
+当前源码 v2.1.1 使用 `safedrop-e2e-v2`，请搭配同版本桌面端。下方旧版安装包与当前源码不互通。
 
 1. **旧版安装包**：[SafeDrop-Android-1.3.0.apk](https://github.com/Paper-Yuan/DocumentX/releases/tag/v1.3.0)（Android 8.0 ~ 14+，v1.3.0，含传输加密）。本地 `apps/android/SafeDrop-release.apk` 只是 `node pack_apk.js` 从 Gradle 产物归档出来的**构建中间物**，已 gitignore、不入库，所以要看成品请从 Release 页下载；两者字节一致（sha256 `22f570a7…ab40d1b`）。
 
