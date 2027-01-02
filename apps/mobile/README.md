@@ -31,12 +31,15 @@ cd apps/mobile
 flutter pub get
 flutter test                 # 手动地址校验、窄屏布局、主题与色调
 flutter build apk --debug --no-pub --target-platform android-arm64,android-x64
+flutter build apk --release --no-pub --target-platform android-arm64
 ```
+
+正式包（release）只打包 `arm64-v8a` 的 Flutter 引擎与 Rust `libsafedrop_lan.so`，不再包含 x86_64 与 armeabi-v7a；debug 构建保持 arm64-v8a + x86_64 不变，供模拟器调试。Gradle 在 release 构建任务下把 `abiFilters` 限制为 `arm64-v8a`，且 x86_64 的 Rust 库只加入 debug 的 jniLibs，即使不带 `--target-platform` 构建 release 也不会打入其他 ABI。
 
 如果本机 Android SDK 里的 CMake 配置缺失，Flutter 打包会失败；把 `ANDROID_NDK_HOME`
 指向一份完整的 NDK（本机用的是临时目录里的 `android-ndk-r25b`）再构建即可，不必改动原 SDK。
 
 ## 状态
 
-`flutter test` 与 APK 构建通过，产物里确认包含 ARM64 与 x86_64 的 Rust 库。
+`flutter test` 与 APK 构建通过；debug 产物包含 ARM64 与 x86_64 的 Rust 库，release 产物只包含 ARM64。
 真实手机上的发现、互传没有实机验证。
